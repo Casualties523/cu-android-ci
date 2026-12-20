@@ -10,27 +10,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 装 Unity CLI
+      - name: 装 Unity CLI 1.0.0
+        env:
+          UNITY_CLI_VERSION: 1.0.0
         run: |
           curl -fsSL https://unity.com/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/unity" --version
 
       - name: 恢复登录会话
         env:
-          UNITY_ACCT_B64: ${{ secrets.UNITY_ACCT_B64 }}
+          UNITY_SESSION_B64: ${{ secrets.UNITY_SESSION_B64 }}
         run: |
-          mkdir -p "$HOME/.config/unityhub"
-          echo "$UNITY_ACCT_B64" | base64 -d > /tmp/acct.tgz
-          tar xzf /tmp/acct.tgz -C "$HOME/.config/unityhub"
-          ls -l "$HOME/.config/unityhub" | head
+          mkdir -p "$HOME/.config" "$HOME/.local/share"
+          echo "$UNITY_SESSION_B64" | base64 -d > /tmp/sess.tgz
+          tar xzf /tmp/sess.tgz -C "$HOME"
+          ls -l "$HOME/.config/unityhub"
 
-      - name: 检查登录态并领授权
+      - name: 查登录态
         run: |
           set +e
-          "$HOME/.local/bin/unity" auth status --no-banner --color never 2>&1 | tail -5
-          "$HOME/.local/bin/unity" license activate --personal --accept-eula --no-banner --color never 2>&1 | tail -15
-          echo "activate_rc=$?"
+          "$HOME/.local/bin/unity" auth accounts --no-banner --color never 2>&1 | tail -4
+
+      - name: 领取 Personal 授权
+        run: |
+          set +e
+          "$HOME/.local/bin/unity" license activate --personal --accept-eula --no-banner --color never 2>&1 | tail -12
           echo "=== license status ==="
-          "$HOME/.local/bin/unity" license status --no-banner --color never 2>&1 | tail -10
+          "$HOME/.local/bin/unity" license status --no-banner --color never 2>&1 | tail -8
           echo "=== 授权目录 ==="
           ls -la "$HOME/.config/unity3d/Unity/licenses" 2>/dev/null || echo none
