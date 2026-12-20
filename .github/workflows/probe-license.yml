@@ -14,20 +14,23 @@ jobs:
         run: |
           curl -fsSL https://unity.com/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/unity" --version
 
-      - name: 用授权文件激活
+      - name: 恢复登录会话
         env:
-          UNITY_LICENSE_XML: ${{ secrets.UNITY_LICENSE_XML }}
+          UNITY_ACCT_B64: ${{ secrets.UNITY_ACCT_B64 }}
         run: |
-          mkdir -p lic
-          printf '%s' "$UNITY_LICENSE_XML" > lic/lic.xml
-          ls -l lic
+          mkdir -p "$HOME/.config/unityhub"
+          echo "$UNITY_ACCT_B64" | base64 -d > /tmp/acct.tgz
+          tar xzf /tmp/acct.tgz -C "$HOME/.config/unityhub"
+          ls -l "$HOME/.config/unityhub" | head
+
+      - name: 检查登录态并领授权
+        run: |
           set +e
-          "$HOME/.local/bin/unity" license activate --file lic/lic.xml --no-banner --color never 2>&1 | tail -25
-          echo "activate_rc=${PIPESTATUS[0]}"
-          set -e
+          "$HOME/.local/bin/unity" auth status --no-banner --color never 2>&1 | tail -5
+          "$HOME/.local/bin/unity" license activate --personal --accept-eula --no-banner --color never 2>&1 | tail -15
+          echo "activate_rc=$?"
           echo "=== license status ==="
-          "$HOME/.local/bin/unity" license status --no-banner --color never 2>&1 | tail -25 || true
+          "$HOME/.local/bin/unity" license status --no-banner --color never 2>&1 | tail -10
           echo "=== 授权目录 ==="
-          ls -la "$HOME/.config/unity3d/Unity/licenses" 2>/dev/null || echo "no licenses dir"
+          ls -la "$HOME/.config/unity3d/Unity/licenses" 2>/dev/null || echo none
