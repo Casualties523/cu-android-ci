@@ -24,7 +24,7 @@ jobs:
           printf '%s' "$UNITY_LICENSE_XML" > lic/lic.xml
           ls -l lic
           set +e
-          "$HOME/.local/bin/unity" license activate --file lic/lic.xml --insecure-storage --no-banner --color never 2>&1 | tail -25
+          "$HOME/.local/bin/unity" license activate --file lic/lic.xml --no-banner --color never 2>&1 | tail -25
           echo "activate_rc=${PIPESTATUS[0]}"
           set -e
           echo "=== license status ==="
