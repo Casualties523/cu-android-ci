@@ -1,0 +1,55 @@
+name: probe-signin
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 装 Unity CLI
+        env:
+          UNITY_CLI_VERSION: 1.0.0
+        run: |
+          curl -fsSL https://unity.com/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: 发起登录并等待
+        run: |
+          mkdir -p out
+          nohup "$HOME/.local/bin/unity" auth login --no-banner --color never > out/login.log 2>&1 &
+          echo $! > out/pid
+          for i in $(seq 1 20); do
+            if grep -q "http" out/login.log 2>/dev/null; then break; fi
+            sleep 1
+          done
+          grep -o "https://services.api.unity.com[^ ]*" out/login.log | head -1 > out/url.txt
+          cat out/url.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signin-url
+          path: out/url.txt
+          if-no-files-found: error
+
+      - name: 等待授权完成
+        run: |
+          for i in $(seq 1 60); do
+            if "$HOME/.local/bin/unity" auth accounts --no-banner --color never 2>/dev/null | grep -q "signed-in"; then
+              echo "SIGNED_IN after ${i} polls"
+              break
+            fi
+            sleep 10
+          done
+          "$HOME/.local/bin/unity" auth accounts --no-banner --color never 2>&1 | tail -3
+
+      - name: 领 Personal 授权
+        run: |
+          set +e
+          "$HOME/.local/bin/unity" license activate --personal --accept-eula --no-banner --color never 2>&1 | tail -10
+          echo "=== status ==="
+          "$HOME/.local/bin/unity" license status --no-banner --color never 2>&1 | tail -8
+          ls -la "$HOME/.config/unity3d/Unity/licenses" 2>/dev/null || echo none
