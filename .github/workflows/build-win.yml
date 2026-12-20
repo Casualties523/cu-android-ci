@@ -17,15 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 恢复编辑器缓存
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: C:\Unity
-          key: unity-2022.3.20f1-android-win-v1
-
-      - name: 安装编辑器与 Android 模块
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: 安装编辑器与 Android 模块（含启动自检）
         run: |
           $dst = 'C:\Unity\2022.3.20f1'
           $ed = 'https://download.unity3d.com/download_unity/61c2feb0970d/Windows64EditorInstaller/UnitySetup64-2022.3.20f1.exe'
@@ -35,17 +27,18 @@ jobs:
           curl.exe -L --retry 5 --retry-delay 5 -sS --show-error -o "$env:TEMP\android.exe" $md
           Write-Host "android bytes=$((Get-Item "$env:TEMP\android.exe").Length)"
           Start-Process -Wait -FilePath "$env:TEMP\editor.exe" -ArgumentList '/S',"/D=$dst"
-          Write-Host "unity exe=$((Get-Item "$dst\Editor\Unity.exe").Length)"
           Start-Process -Wait -FilePath "$env:TEMP\android.exe" -ArgumentList '/S',"/D=$dst"
+          $u = "$dst\Editor\Unity.exe"
+          Write-Host "unity bytes=$((Get-Item $u).Length)"
+          Write-Host "files=$((Get-ChildItem "$dst\Editor" -Recurse -File).Count)"
           $ap = "$dst\Editor\Data\PlaybackEngines\AndroidPlayer"
-          if (Test-Path $ap) { Write-Host 'ANDROID_PLAYER_OK'; (Get-ChildItem $ap | Select -First 10).Name } else { Write-Host 'ANDROID_PLAYER_MISSING'; Get-ChildItem "$dst\Editor\Data\PlaybackEngines" -ErrorAction SilentlyContinue | Select Name }
-
-      - name: 保存编辑器缓存
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: C:\Unity
-          key: unity-2022.3.20f1-android-win-v1
+          Write-Host ("android_player=" + (Test-Path $ap))
+          if (-not (Test-Path $ap)) { throw 'AndroidPlayer missing' }
+          $slog = "$env:TEMP\sanity.log"
+          $sp = Start-Process -FilePath $u -ArgumentList @('-batchmode','-nographics','-quit','-logFile',$slog) -Wait -PassThru -NoNewWindow
+          Write-Host "sanity exit=$($sp.ExitCode)"
+          if ($sp.ExitCode -eq -1073741515) { throw 'Unity.exe cannot start (missing DLL)' }
+          Get-Content $slog -ErrorAction SilentlyContinue | Select-String -Pattern 'Unity|icens' | Select-Object -First 5 | ForEach-Object { $_.Line } | Out-String | Write-Host
 
       - name: 登录并领 Personal 授权
         env:
