@@ -137,13 +137,25 @@ jobs:
       - name: 构建 APK
         run: |
           $u = 'C:\Unity\2022.3.20f1\Editor\Unity.exe'
+          if (-not (Test-Path $u)) { throw "Unity.exe missing: $u" }
           $proj = (Resolve-Path ExportedProject).Path
           $log = (Join-Path (Get-Location) 'build.log')
-          & $u -batchmode -nographics -quit -accept-apiupdate -logFile $log `
-              -projectPath $proj -buildTarget Android -executeMethod AndroidBuilder.Build
-          Write-Host "exit=$LASTEXITCODE"
-          if (Test-Path $log) { Get-Content $log -Tail 150 | Out-String | Write-Host }
-          Get-ChildItem -Recurse -Filter *.apk -ErrorAction SilentlyContinue | Select FullName,Length
+          $argv = @('-batchmode','-nographics','-accept-apiupdate','-logFile',$log,
+                    '-projectPath',$proj,'-buildTarget','Android',
+                    '-executeMethod','AndroidBuilder.Build','-quit')
+          Write-Host "argv=$($argv -join ' ')"
+          $p = Start-Process -FilePath $u -ArgumentList $argv -Wait -PassThru -NoNewWindow
+          Write-Host "exit=$($p.ExitCode)"
+          if (Test-Path $log) {
+            Write-Host "=== log bytes=$((Get-Item $log).Length) ==="
+            Select-String -Path $log -Pattern 'error CS|Error building|BuildFailed|BuildFailedException|Exception|\[CI\]' |
+              Select-Object -First 60 | ForEach-Object { $_.Line } | Out-String | Write-Host
+            Write-Host '=== tail ==='
+            Get-Content $log -Tail 60 | Out-String | Write-Host
+          } else { Write-Host 'NO_BUILD_LOG' }
+          $apks = Get-ChildItem -Recurse -Filter *.apk -ErrorAction SilentlyContinue
+          $apks | Select FullName,Length | Out-String | Write-Host
+          if (-not $apks) { Write-Host 'NO_APK'; exit 1 }
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -152,4 +164,13 @@ jobs:
           path: |
             **/*.apk
             build.log
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-license
+          path: |
+            /home/runneradmin/AppData/Local/Unity/licenses/
+            C:/Users/runneradmin/AppData/Local/Unity/licenses/
           if-no-files-found: warn
