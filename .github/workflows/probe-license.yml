@@ -24,18 +24,20 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
           mkdir -p lic
+          set +e
           docker run --rm \
-            -v "$PWD/lic:/home/unity/.local/share/unity3d" -w /project \
+            -v "$PWD/lic:/project" -w /project \
             -e UNITY_EMAIL -e UNITY_PASSWORD \
             unityci/editor:ubuntu-2022.3.20f1-base-4 \
-            bash -lc 'mkdir -p /project && unity-editor -batchmode -nographics -quit \
-              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
-              -logFile /project/act.log; echo "exit=$?"'
+            bash -lc 'unity-editor -batchmode -nographics -quit -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" -logFile /project/act.log'
+          echo "docker_exit=$?"
+          set -e
           echo "=== lic 目录 ==="
           ls -laR lic || true
           echo "=== 关键日志 ==="
-          grep -aiE "licen|activ|entitl|error|fail" lic/act.log 2>/dev/null | tail -40 || true
-          tail -25 lic/act.log 2>/dev/null || true
+          grep -aiE "licen|activ|entitl|sign|error|fail" lic/act.log 2>/dev/null | tail -50 || true
+          echo "=== 日志尾部 ==="
+          tail -20 lic/act.log 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
         if: always()
