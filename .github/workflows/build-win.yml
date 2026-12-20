@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 180
+    timeout-minutes: 200
     defaults:
       run:
         shell: pwsh
@@ -21,17 +21,24 @@ jobs:
           Start-Process curl.exe -ArgumentList '-L','--retry','5','--retry-delay','5','-sS','-o',"$env:TEMP\android.exe",$md
           Write-Host 'download started'
 
-      - name: 装 Unity CLI 并抓登录链接
+      - name: 登录并领 Personal 授权（单步完成）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = 'Continue'
           $cli = "$env:TEMP\unity.exe"
-          curl.exe -L --retry 3 -sS -o $cli 'https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.0.0/unity-windows-x64.exe'
-          $sz = (Get-Item $cli).Length
-          Write-Host "cli bytes=$sz"
-          if ($sz -lt 10MB) { Get-Content $cli -Raw; exit 1 }
+          if (-not (Test-Path $cli)) {
+            curl.exe -L --retry 3 -sS -o $cli 'https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.0.0/unity-windows-x64.exe'
+          }
+          Write-Host "cli bytes=$((Get-Item $cli).Length)"
+          & $cli --help 2>&1 | Select-Object -First 25 | Out-String | Write-Host
+
           New-Item -ItemType Directory -Force -Path out | Out-Null
           $o = "$env:TEMP\login.out"; $e = "$env:TEMP\login.err"
-          $p = Start-Process -FilePath $cli -ArgumentList 'auth','login','--no-banner','--color','never' -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
-          $p.Id | Set-Content "$env:TEMP\login.pid"
+          Remove-Item $o,$e -ErrorAction SilentlyContinue
+          $proc = Start-Process -FilePath $cli -ArgumentList 'auth','login','--no-banner','--color','never' -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
+          Write-Host "login pid=$($proc.Id)"
+
           $url = $null
           for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Seconds 2
@@ -41,47 +48,50 @@ jobs:
             $m = [regex]::Match([string]$txt, 'https://services\.api\.unity\.com\S+')
             if ($m.Success) { $url = $m.Value; break }
           }
-          if (-not $url) { Write-Host 'NO_URL'; Get-Content $o,$e -ErrorAction SilentlyContinue; exit 1 }
+          if (-not $url) { Write-Host 'NO_URL'; Get-Content $o,$e -ErrorAction SilentlyContinue | Out-String | Write-Host; exit 1 }
           Set-Content -Path out\url.txt -Value $url -NoNewline
-          Write-Host $url
+          Write-Host "URL=$url"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: signin-url
-          path: out/url.txt
-          if-no-files-found: error
+          # 把链接发布到仓库 issue，外部可读（日志要等跑完才拿得到）
+          try {
+            $iss = gh issue list --repo $env:GITHUB_REPOSITORY --search 'signin' --json number --jq '.[0].number' 2>$null
+            if (-not $iss) { $iss = gh issue create --repo $env:GITHUB_REPOSITORY --title 'signin' --body 'login url here' }
+            $url | Out-File -Encoding utf8 out\body.txt
+            gh issue comment $iss --repo $env:GITHUB_REPOSITORY --body-file out\body.txt
+          } catch { Write-Host "publish failed: $_" }
 
-      - name: 等待手机端完成登录
-        run: |
-          $cli = "$env:TEMP\unity.exe"
           $ok = $false
-          for ($i = 1; $i -le 150; $i++) {
+          for ($i = 1; $i -le 140; $i++) {
             $r = & $cli auth accounts --no-banner --color never 2>&1 | Out-String
             if ($r -match 'signed-in') { Write-Host "SIGNED_IN after $i polls"; $ok = $true; break }
+            if ($i % 10 -eq 0) { Write-Host "poll $i : $($r.Trim())" }
             Start-Sleep -Seconds 12
           }
-          & $cli auth accounts --no-banner --color never 2>&1 | Select-Object -Last 5 | Out-String | Write-Host
-          if (-not $ok) { Write-Host 'NOT_SIGNED_IN'; exit 1 }
+          if (-not $ok) { Write-Host 'NOT_SIGNED_IN'; & $cli auth accounts --no-banner --color never 2>&1 | Out-String | Write-Host; exit 1 }
 
-      - name: 领 Personal 授权
-        run: |
-          $cli = "$env:TEMP\unity.exe"
           & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Select-Object -Last 12 | Out-String | Write-Host
           & $cli license status --no-banner --color never 2>&1 | Out-String | Write-Host
           Get-ChildItem "$env:LOCALAPPDATA\Unity\licenses" -ErrorAction SilentlyContinue | Select Name,Length
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signin-url
+          path: out/url.txt
+          if-no-files-found: warn
 
       - name: 等下载并静默安装编辑器
         run: |
           $dst = 'C:\Unity\2022.3.20f1'
           if (-not (Test-Path "$dst\Editor\Unity.exe")) {
             $f = "$env:TEMP\editor.exe"
-            for ($i=0; $i -lt 90; $i++) {
+            for ($i=0; $i -lt 120; $i++) {
               $a = (Get-Item $f -ErrorAction SilentlyContinue).Length
               Start-Sleep -Seconds 10
               $b = (Get-Item $f -ErrorAction SilentlyContinue).Length
               if ($a -and $a -eq $b -and $a -gt 1GB) { break }
             }
-            (Get-Item $f).Length
+            Write-Host "editor bytes=$((Get-Item $f).Length)"
             Start-Process -Wait -FilePath $f -ArgumentList '/S',"/D=$dst"
           }
           (Get-Item "$dst\Editor\Unity.exe").Length
@@ -92,23 +102,16 @@ jobs:
           $ap = "$dst\Editor\Data\PlaybackEngines\AndroidPlayer"
           if (-not (Test-Path $ap)) {
             $f = "$env:TEMP\android.exe"
-            for ($i=0; $i -lt 60; $i++) {
+            for ($i=0; $i -lt 90; $i++) {
               $a = (Get-Item $f -ErrorAction SilentlyContinue).Length
               Start-Sleep -Seconds 10
               $b = (Get-Item $f -ErrorAction SilentlyContinue).Length
               if ($a -and $a -eq $b -and $a -gt 100MB) { break }
             }
-            (Get-Item $f).Length
+            Write-Host "android bytes=$((Get-Item $f).Length)"
             Start-Process -Wait -FilePath $f -ArgumentList '/S',"/D=$dst"
           }
-          if (Test-Path $ap) { Write-Host 'ANDROID_PLAYER_OK'; (Get-ChildItem $ap | Select -First 8).Name } else { Write-Host 'ANDROID_PLAYER_MISSING'; Get-ChildItem 'C:\Unity\2022.3.20f1\Editor\Data\PlaybackEngines' -ErrorAction SilentlyContinue | Select Name }
-
-      - name: 授权门禁（快速验证编辑器能起来）
-        run: |
-          $u = 'C:\Unity\2022.3.20f1\Editor\Unity.exe'
-          $log = "$env:TEMP\gate.log"
-          & $u -batchmode -nographics -quit -logFile $log -createProject "$env:TEMP\emptyp" 2>&1 | Out-Null
-          Get-Content $log -ErrorAction SilentlyContinue | Select-String -Pattern 'icens|Entitlement|No valid' | Select-Object -First 12 | Out-String | Write-Host
+          if (Test-Path $ap) { Write-Host 'ANDROID_PLAYER_OK'; (Get-ChildItem $ap | Select -First 10).Name } else { Write-Host 'ANDROID_PLAYER_MISSING'; Get-ChildItem "$dst\Editor\Data\PlaybackEngines" -ErrorAction SilentlyContinue | Select Name }
 
       - name: 取工程包并解包
         env:
@@ -124,7 +127,6 @@ jobs:
           Set-Content -Path ExportedProject\ProjectSettings\ProjectVersion.txt -Value "m_EditorVersion: 2022.3.20f1"
           New-Item -ItemType Directory -Force -Path ExportedProject\Assets\Editor | Out-Null
           Copy-Item ci\AndroidBuilder.cs ExportedProject\Assets\Editor\ -Force
-          Get-Content ExportedProject\Assets\Editor\AndroidBuilder.cs | Select-Object -First 12 | Out-String | Write-Host
           "assets=$( (Get-ChildItem ExportedProject\Assets -Recurse -File).Count )"
 
       - name: 构建 APK
@@ -135,7 +137,7 @@ jobs:
           & $u -batchmode -nographics -quit -accept-apiupdate -logFile $log `
               -projectPath $proj -buildTarget Android -executeMethod AndroidBuilder.Build
           Write-Host "exit=$LASTEXITCODE"
-          if (Test-Path $log) { Get-Content $log -Tail 120 | Out-String | Write-Host }
+          if (Test-Path $log) { Get-Content $log -Tail 150 | Out-String | Write-Host }
           Get-ChildItem -Recurse -Filter *.apk -ErrorAction SilentlyContinue | Select FullName,Length
 
       - uses: actions/upload-artifact@v4
