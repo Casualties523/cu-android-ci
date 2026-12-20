@@ -1,0 +1,97 @@
+name: probe-winlicense
+
+on:
+  workflow_dispatch:
+
+jobs:
+  license:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 装 Unity CLI
+        env:
+          UNITY_CLI_VERSION: 1.0.0
+        run: |
+          curl -fsSL https://unity.com/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: 发起登录并取链接
+        run: |
+          mkdir -p out
+          nohup "$HOME/.local/bin/unity" auth login --no-banner --color never > out/login.log 2>&1 &
+          for i in $(seq 1 20); do
+            if grep -q "http" out/login.log 2>/dev/null; then break; fi
+            sleep 1
+          done
+          grep -o "https://services.api.unity.com[^ ]*" out/login.log | head -1 > out/url.txt
+          cat out/url.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signin-url
+          path: out/url.txt
+          if-no-files-found: error
+
+      - name: 等待授权完成
+        run: |
+          for i in $(seq 1 150); do
+            if "$HOME/.local/bin/unity" auth accounts --no-banner --color never 2>/dev/null | grep -q "signed-in"; then
+              echo "SIGNED_IN after ${i} polls"
+              break
+            fi
+            sleep 12
+          done
+          "$HOME/.local/bin/unity" auth accounts --no-banner --color never 2>&1 | tail -3
+
+      - name: 领 Personal 授权并导出
+        run: |
+          set +e
+          "$HOME/.local/bin/unity" license activate --personal --accept-eula --no-banner --color never 2>&1 | tail -10
+          echo "=== status ==="
+          "$HOME/.local/bin/unity" license status --no-banner --color never 2>&1 | tail -8
+          mkdir -p out
+          cp "$HOME/.config/unity3d/Unity/licenses/UnityEntitlementLicense.xml" out/ || echo "NO_XML"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unity-entitlement
+          path: out/UnityEntitlementLicense.xml
+          if-no-files-found: warn
+
+  wingate:
+    needs: license
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unity-entitlement
+          path: lic
+
+      - name: 放授权文件
+        shell: pwsh
+        run: |
+          $d = "$env:LOCALAPPDATA\Unity\licenses"
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          Copy-Item 'lic\UnityEntitlementLicense.xml' $d -Force
+          Get-ChildItem $d | Select Name,Length
+
+      - name: 装 Unity 2022.3.20f1 Windows 编辑器
+        shell: pwsh
+        run: |
+          $u = 'https://download.unity3d.com/download_unity/61c2feb0970d/Windows64EditorInstaller/UnitySetup64-2022.3.20f1.exe'
+          curl.exe -L --retry 3 --retry-delay 5 --silent --show-error -o "$env:TEMP\u.exe" $u
+          (Get-Item "$env:TEMP\u.exe").Length
+          Start-Process -Wait -FilePath "$env:TEMP\u.exe" -ArgumentList '/S','/D=C:\Unity\2022.3.20f1'
+          (Get-Item 'C:\Unity\2022.3.20f1\Editor\Unity.exe').Length
+
+      - name: 授权门禁
+        shell: pwsh
+        run: |
+          $log = "$env:TEMP\lic.log"
+          & 'C:\Unity\2022.3.20f1\Editor\Unity.exe' -batchmode -nographics -quit -logFile $log 2>&1 | Out-Null
+          Write-Host "=== license lines ==="
+          Get-Content $log | Select-String -Pattern 'icens|Entitlement|Serial|Assigned' | Select-Object -First 40
