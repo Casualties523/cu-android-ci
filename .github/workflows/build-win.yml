@@ -52,13 +52,21 @@ jobs:
           Set-Content -Path out\url.txt -Value $url -NoNewline
           Write-Host "URL=$url"
 
-          # 把链接发布到仓库 issue，外部可读（日志要等跑完才拿得到）
-          try {
-            $iss = gh issue list --repo $env:GITHUB_REPOSITORY --search 'signin' --json number --jq '.[0].number' 2>$null
-            if (-not $iss) { $iss = gh issue create --repo $env:GITHUB_REPOSITORY --title 'signin' --body 'login url here' }
-            $url | Out-File -Encoding utf8 out\body.txt
-            gh issue comment $iss --repo $env:GITHUB_REPOSITORY --body-file out\body.txt
-          } catch { Write-Host "publish failed: $_" }
+          # 把链接发布到仓库 issue #1，外部可读（日志要等跑完才拿得到）
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'ci' }
+          $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/issues/1/comments"
+          $sent = $false
+          for ($k = 0; $k -lt 5; $k++) {
+            try {
+              $resp = Invoke-RestMethod -Method Post -Uri $uri -Headers $h -Body (@{ body = "SIGNIN_URL=$url" } | ConvertTo-Json) -TimeoutSec 30
+              Write-Host "PUBLISHED comment id=$($resp.id) pid=$($proc.Id)"
+              $sent = $true; break
+            } catch {
+              Write-Host "publish try $k failed: $($_.Exception.Message)"
+              Start-Sleep -Seconds 3
+            }
+          }
+          if (-not $sent) { Write-Host 'PUBLISH_FAILED' }
 
           $ok = $false
           for ($i = 1; $i -le 140; $i++) {
