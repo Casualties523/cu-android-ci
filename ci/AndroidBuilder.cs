@@ -54,11 +54,18 @@ public static class AndroidBuilder
         PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.cu.custom102");
         PlayerSettings.Android.bundleVersionCode = 102;
 
-        // Mono 后端：避免 IL2CPP 编译的重负载，且原 PC 版就是 Mono 程序集
-        PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.Mono2x);
+        // Android 下 Mono 后端不支持 ARM64（会报 Target architecture not specified），
+        // 必须 IL2CPP + ARM64 才能打出能装在骁龙 865 上的包。
+        PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.SetApiCompatibilityLevel(BuildTargetGroup.Android, ApiCompatibilityLevel.NET_Standard_2_0);
+        PlayerSettings.SetIl2CppCompilerConfiguration(BuildTargetGroup.Android, Il2CppCompilerConfiguration.Release);
+        // 反导出工程里大量按名字反射/反序列化的类型，关掉托管裁剪避免被裁坏
+        PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Disabled);
+        PlayerSettings.SetIl2CppCodeGeneration(BuildTargetGroup.Android, Il2CppCodeGeneration.OptimizeSpeed);
 
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+        Debug.Log("[CI] backend=IL2CPP arch=" + PlayerSettings.Android.targetArchitectures +
+                  " strip=" + PlayerSettings.GetManagedStrippingLevel(BuildTargetGroup.Android));
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
 
