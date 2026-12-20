@@ -11,17 +11,35 @@ on:
 jobs:
   activation:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-        with:
-          lfs: false
 
-      - name: 生成 .alf 激活申请文件
-        uses: game-ci/unity-request-activation-file@v2
-        with:
-          unityVersion: ${{ github.event.inputs.unity_version }}
+      - name: 拉取 Unity 容器镜像
+        run: |
+          set -euo pipefail
+          V="${{ github.event.inputs.unity_version }}"
+          IMG="unityci/editor:ubuntu-${V}-android-4"
+          echo "IMG=$IMG" >> "$GITHUB_ENV"
+          docker pull "$IMG"
+
+      - name: 生成 .alf
+        run: |
+          set -euo pipefail
+          mkdir -p alfout
+          docker run --rm \
+            -v "$PWD/alfout:/project" -w /project \
+            -e HOME=/project \
+            "$IMG" \
+            unity-editor -batchmode -nographics -quit -createManualActivationFile -logFile /project/alf.log || true
+          echo "--- 目录 ---"
+          ls -la alfout || true
+          echo "--- 日志尾部 ---"
+          tail -30 alfout/alf.log 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: alf-file
-          path: ${{ steps.activation.outputs.activationFile || '/*.alf' }}
+          path: alfout/**
+          if-no-files-found: warn
