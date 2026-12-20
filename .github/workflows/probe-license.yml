@@ -27,6 +27,7 @@ jobs:
           set +e
           docker run --rm \
             -v "$PWD/lic:/project" -w /project \
+            -e HOME=/project \
             -e UNITY_EMAIL -e UNITY_PASSWORD \
             unityci/editor:ubuntu-2022.3.20f1-base-4 \
             bash -lc 'unity-editor -batchmode -nographics -quit -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" -logFile /project/act.log'
