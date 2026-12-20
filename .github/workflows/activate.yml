@@ -1,0 +1,27 @@
+name: request-activation-file
+
+on:
+  workflow_dispatch:
+    inputs:
+      unity_version:
+        description: 'Unity 版本'
+        required: false
+        default: '2022.3.20f1'
+
+jobs:
+  activation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: 生成 .alf 激活申请文件
+        uses: game-ci/unity-request-activation-file@v2
+        with:
+          unityVersion: ${{ github.event.inputs.unity_version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alf-file
+          path: ${{ steps.activation.outputs.activationFile || '/*.alf' }}
