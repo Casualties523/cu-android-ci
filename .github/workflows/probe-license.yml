@@ -6,43 +6,28 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: 清理磁盘
+      - name: 装 Unity CLI
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
-          df -h /
+          curl -fsSL https://unity.com/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/unity" --version
 
-      - name: 拉基础镜像
-        run: docker pull unityci/editor:ubuntu-2022.3.20f1-base-4
-
-      - name: 尝试在线激活（邮箱+密码）
+      - name: 用授权文件激活
         env:
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_LICENSE_XML: ${{ secrets.UNITY_LICENSE_XML }}
         run: |
           mkdir -p lic
+          printf '%s' "$UNITY_LICENSE_XML" > lic/lic.xml
+          ls -l lic
           set +e
-          docker run --rm \
-            -v "$PWD/lic:/project" -w /project \
-            -e HOME=/project \
-            -e UNITY_EMAIL -e UNITY_PASSWORD \
-            unityci/editor:ubuntu-2022.3.20f1-base-4 \
-            bash -lc 'unity-editor -batchmode -nographics -quit -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" -logFile /project/act.log'
-          echo "docker_exit=$?"
+          "$HOME/.local/bin/unity" license activate --file lic/lic.xml --insecure-storage --no-banner --color never 2>&1 | tail -25
+          echo "activate_rc=${PIPESTATUS[0]}"
           set -e
-          echo "=== lic 目录 ==="
-          ls -laR lic || true
-          echo "=== 关键日志 ==="
-          grep -aiE "licen|activ|entitl|sign|error|fail" lic/act.log 2>/dev/null | tail -50 || true
-          echo "=== 日志尾部 ==="
-          tail -20 lic/act.log 2>/dev/null || true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: lic-out
-          path: lic/**
-          if-no-files-found: warn
+          echo "=== license status ==="
+          "$HOME/.local/bin/unity" license status --no-banner --color never 2>&1 | tail -25 || true
+          echo "=== 授权目录 ==="
+          ls -la "$HOME/.config/unity3d/Unity/licenses" 2>/dev/null || echo "no licenses dir"
