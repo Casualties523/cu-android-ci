@@ -17,20 +17,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 恢复安装包缓存
+        id: dlcache
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: unity-installers-2022.3.62f3-v1
+
       - name: 安装编辑器与 Android 模块（含启动自检）
         run: |
           $dst = 'C:\Unity\2022.3.62f3'
+          New-Item -ItemType Directory -Force -Path dl | Out-Null
           $ed = 'https://download.unity3d.com/download_unity/96770f904ca7/Windows64EditorInstaller/UnitySetup64-2022.3.62f3.exe'
           $md = 'https://download.unity3d.com/download_unity/96770f904ca7/TargetSupportInstaller/UnitySetup-Android-Support-for-Editor-2022.3.62f3.exe'
-          curl.exe -L --retry 5 --retry-delay 5 -sS --show-error -o "$env:TEMP\editor.exe" $ed
-          Write-Host "editor bytes=$((Get-Item "$env:TEMP\editor.exe").Length)"
-          curl.exe -L --retry 5 --retry-delay 5 -sS --show-error -o "$env:TEMP\android.exe" $md
-          Write-Host "android bytes=$((Get-Item "$env:TEMP\android.exe").Length)"
-          Start-Process -Wait -FilePath "$env:TEMP\editor.exe" -ArgumentList '/S',"/D=$dst"
-          Start-Process -Wait -FilePath "$env:TEMP\android.exe" -ArgumentList '/S',"/D=$dst"
+          if (-not (Test-Path 'dl\editor.exe') -or (Get-Item 'dl\editor.exe').Length -lt 1GB) {
+            curl.exe -L --retry 5 --retry-delay 5 -sS --show-error -o 'dl\editor.exe' $ed
+          }
+          if (-not (Test-Path 'dl\android.exe') -or (Get-Item 'dl\android.exe').Length -lt 100MB) {
+            curl.exe -L --retry 5 --retry-delay 5 -sS --show-error -o 'dl\android.exe' $md
+          }
+          Write-Host "editor bytes=$((Get-Item 'dl\editor.exe').Length) android bytes=$((Get-Item 'dl\android.exe').Length)"
+          Start-Process -Wait -FilePath (Resolve-Path 'dl\editor.exe').Path -ArgumentList '/S',"/D=$dst"
+          Start-Process -Wait -FilePath (Resolve-Path 'dl\android.exe').Path -ArgumentList '/S',"/D=$dst"
           $u = "$dst\Editor\Unity.exe"
-          Write-Host "unity bytes=$((Get-Item $u).Length)"
-          Write-Host "files=$((Get-ChildItem "$dst\Editor" -Recurse -File).Count)"
+          Write-Host "unity bytes=$((Get-Item $u).Length) files=$((Get-ChildItem "$dst\Editor" -Recurse -File).Count)"
           $ap = "$dst\Editor\Data\PlaybackEngines\AndroidPlayer"
           Write-Host ("android_player=" + (Test-Path $ap))
           if (-not (Test-Path $ap)) { throw 'AndroidPlayer missing' }
@@ -38,7 +48,6 @@ jobs:
           $sp = Start-Process -FilePath $u -ArgumentList @('-batchmode','-nographics','-quit','-logFile',$slog) -Wait -PassThru -NoNewWindow
           Write-Host "sanity exit=$($sp.ExitCode)"
           if ($sp.ExitCode -eq -1073741515) { throw 'Unity.exe cannot start (missing DLL)' }
-          Get-Content $slog -ErrorAction SilentlyContinue | Select-String -Pattern 'Unity|icens' | Select-Object -First 5 | ForEach-Object { $_.Line } | Out-String | Write-Host
 
       - name: 登录并领 Personal 授权
         env:
@@ -90,7 +99,7 @@ jobs:
           Pub "SIGNIN_URL=$url"
 
           $ok = $false
-          for ($i = 1; $i -le 140; $i++) {
+          for ($i = 1; $i -le 150; $i++) {
             $r = & $cli auth accounts --no-banner --color never 2>&1 | Out-String
             if ($r -match 'signed-in') { Write-Host "SIGNED_IN after $i polls"; Pub "PHASE signed-in polls=$i"; $ok = $true; break }
             if ($i % 15 -eq 0) { Pub ("PHASE waiting polls=" + $i + " | " + (($r -replace '\s+',' ')).Substring(0,[Math]::Min(300,($r -replace '\s+',' ').Length))) }
