@@ -19,9 +19,9 @@ jobs:
 
       - name: 安装编辑器与 Android 模块（含启动自检）
         run: |
-          $dst = 'C:\Unity\2022.3.20f1'
-          $ed = 'https://download.unity3d.com/download_unity/61c2feb0970d/Windows64EditorInstaller/UnitySetup64-2022.3.20f1.exe'
-          $md = 'https://download.unity3d.com/download_unity/61c2feb0970d/TargetSupportInstaller/UnitySetup-Android-Support-for-Editor-2022.3.20f1.exe'
+          $dst = 'C:\Unity\2022.3.62f3'
+          $ed = 'https://download.unity3d.com/download_unity/96770f904ca7/Windows64EditorInstaller/UnitySetup64-2022.3.62f3.exe'
+          $md = 'https://download.unity3d.com/download_unity/96770f904ca7/TargetSupportInstaller/UnitySetup-Android-Support-for-Editor-2022.3.62f3.exe'
           curl.exe -L --retry 5 --retry-delay 5 -sS --show-error -o "$env:TEMP\editor.exe" $ed
           Write-Host "editor bytes=$((Get-Item "$env:TEMP\editor.exe").Length)"
           curl.exe -L --retry 5 --retry-delay 5 -sS --show-error -o "$env:TEMP\android.exe" $md
@@ -122,14 +122,19 @@ jobs:
 
       - name: 版本对齐并注入构建脚本
         run: |
-          Set-Content -Path ExportedProject\ProjectSettings\ProjectVersion.txt -Value "m_EditorVersion: 2022.3.20f1"
+          Set-Content -Path ExportedProject\ProjectSettings\ProjectVersion.txt -Value "m_EditorVersion: 2022.3.62f3"
           New-Item -ItemType Directory -Force -Path ExportedProject\Assets\Editor | Out-Null
           Copy-Item ci\AndroidBuilder.cs ExportedProject\Assets\Editor\ -Force
           "assets=$( (Get-ChildItem ExportedProject\Assets -Recurse -File).Count )"
 
+      - name: 应用脚本编译修正
+        run: |
+          python ci\fix_scripts.py ExportedProject\Assets\Scripts\Assembly-CSharp
+          Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Body.cs -Pattern 'CollisionDetectionMode2D.Discrete' | Measure-Object | ForEach-Object { Write-Host "discrete_hits=$($_.Count)" }
+
       - name: 构建 APK
         run: |
-          $u = 'C:\Unity\2022.3.20f1\Editor\Unity.exe'
+          $u = 'C:\Unity\2022.3.62f3\Editor\Unity.exe'
           if (-not (Test-Path $u)) { throw "Unity.exe missing: $u" }
           $proj = (Resolve-Path ExportedProject).Path
           $log = (Join-Path (Get-Location) 'build.log')
