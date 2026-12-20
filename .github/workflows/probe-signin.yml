@@ -6,7 +6,7 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
 
@@ -37,12 +37,12 @@ jobs:
 
       - name: 等待授权完成
         run: |
-          for i in $(seq 1 60); do
+          for i in $(seq 1 150); do
             if "$HOME/.local/bin/unity" auth accounts --no-banner --color never 2>/dev/null | grep -q "signed-in"; then
               echo "SIGNED_IN after ${i} polls"
               break
             fi
-            sleep 10
+            sleep 12
           done
           "$HOME/.local/bin/unity" auth accounts --no-banner --color never 2>&1 | tail -3
 
