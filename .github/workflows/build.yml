@@ -15,28 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 下载工程分卷
+      - name: 从 Release 拉工程包
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p dl
-          i=0
-          for u in \
-            https://aka.doubaocdn.com/s/vVVLgSAEkb \
-            https://aka.doubaocdn.com/s/311wl7FqO4 \
-            https://aka.doubaocdn.com/s/asIhknTF9k \
-            https://aka.doubaocdn.com/s/mjoN3UZd6Z \
-            https://aka.doubaocdn.com/s/ouWY7zIqwm ; do
-            echo "downloading part_$i"
-            curl -fL --retry 5 --retry-delay 5 --max-time 900 -o "dl/part_$i" "$u"
-            i=$((i+1))
-          done
-          ls -l dl
-
-      - name: 合并并解包
-        run: |
-          set -euo pipefail
-          cat dl/part_0 dl/part_1 dl/part_2 dl/part_3 dl/part_4 > project.tar
+          gh release download assets-v1 --repo "$GITHUB_REPOSITORY" --pattern project.tar --dir .
           ls -l project.tar
+
+      - name: 解包
+        run: |
+          set -euo pipefail
           tar -xf project.tar
           du -sh ExportedProject
           ls ExportedProject

@@ -1,0 +1,42 @@
+name: prepare-check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 从 Release 拉工程包
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download assets-v1 --repo "$GITHUB_REPOSITORY" --pattern project.tar --dir .
+          ls -l project.tar
+          sha=$(sha256sum project.tar | cut -d' ' -f1); echo "sha256=$sha"
+
+      - name: 解包并统计
+        run: |
+          set -euo pipefail
+          tar -xf project.tar
+          du -sh ExportedProject
+          echo "--- 结构 ---"
+          ls ExportedProject
+          echo "--- 计数 ---"
+          echo "scripts: $(find ExportedProject/Assets/Scripts -name '*.cs' | wc -l)"
+          echo "prefabs: $(find ExportedProject/Assets -name '*.prefab' | wc -l)"
+          echo "scenes : $(find ExportedProject/Assets -name '*.unity' | wc -l)"
+          echo "pngs   : $(find ExportedProject/Assets -name '*.png' | wc -l)"
+          cat ExportedProject/ProjectSettings/ProjectVersion.txt || true
+
+      - name: 场景与程序集清单
+        run: |
+          set -euo pipefail
+          find ExportedProject/Assets -name '*.unity' | sed 's|.*|SCENE &|'
+          ls ExportedProject/Assets/Scripts/Assembly-CSharp | head -20
+          echo "--- EditorBuildSettings 场景 ---"
+          head -40 ExportedProject/ProjectSettings/EditorBuildSettings.asset || true
