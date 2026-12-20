@@ -11,31 +11,39 @@ on:
 jobs:
   activation:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: 拉取 Unity 容器镜像
+      - name: 清理磁盘腾空间
         run: |
-          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo docker image prune -af || true
+          df -h /
+
+      - name: 拉取 Unity 基础镜像
+        run: |
+          set -x
           V="${{ github.event.inputs.unity_version }}"
-          IMG="unityci/editor:ubuntu-${V}-android-4"
+          IMG="unityci/editor:ubuntu-${V}-base-4"
           echo "IMG=$IMG" >> "$GITHUB_ENV"
-          docker pull "$IMG"
+          for i in 1 2 3; do
+            docker pull "$IMG" && break || { echo "retry $i"; sleep 20; }
+          done
+          docker image ls
+          df -h /
 
       - name: 生成 .alf
         run: |
-          set -euo pipefail
+          set -x
           mkdir -p alfout
           docker run --rm \
             -v "$PWD/alfout:/project" -w /project \
             -e HOME=/project \
             "$IMG" \
             unity-editor -batchmode -nographics -quit -createManualActivationFile -logFile /project/alf.log || true
-          echo "--- 目录 ---"
           ls -la alfout || true
-          echo "--- 日志尾部 ---"
-          tail -30 alfout/alf.log 2>/dev/null || true
+          tail -40 alfout/alf.log 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
         if: always()
