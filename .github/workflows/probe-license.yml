@@ -1,0 +1,45 @@
+name: probe-license
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 清理磁盘
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: 拉基础镜像
+        run: docker pull unityci/editor:ubuntu-2022.3.20f1-base-4
+
+      - name: 尝试在线激活（邮箱+密码）
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          mkdir -p lic
+          docker run --rm \
+            -v "$PWD/lic:/home/unity/.local/share/unity3d" -w /project \
+            -e UNITY_EMAIL -e UNITY_PASSWORD \
+            unityci/editor:ubuntu-2022.3.20f1-base-4 \
+            bash -lc 'mkdir -p /project && unity-editor -batchmode -nographics -quit \
+              -username "$UNITY_EMAIL" -password "$UNITY_PASSWORD" \
+              -logFile /project/act.log; echo "exit=$?"'
+          echo "=== lic 目录 ==="
+          ls -laR lic || true
+          echo "=== 关键日志 ==="
+          grep -aiE "licen|activ|entitl|error|fail" lic/act.log 2>/dev/null | tail -40 || true
+          tail -25 lic/act.log 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lic-out
+          path: lic/**
+          if-no-files-found: warn
