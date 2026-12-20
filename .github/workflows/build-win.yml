@@ -24,8 +24,10 @@ jobs:
       - name: 装 Unity CLI 并抓登录链接
         run: |
           $cli = "$env:TEMP\unity.exe"
-          curl.exe -L --retry 3 -sS -o $cli 'https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.0.0/unity-win32-x64.exe'
-          (Get-Item $cli).Length
+          curl.exe -L --retry 3 -sS -o $cli 'https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.0.0/unity-windows-x64.exe'
+          $sz = (Get-Item $cli).Length
+          Write-Host "cli bytes=$sz"
+          if ($sz -lt 10MB) { Get-Content $cli -Raw; exit 1 }
           New-Item -ItemType Directory -Force -Path out | Out-Null
           $o = "$env:TEMP\login.out"; $e = "$env:TEMP\login.err"
           $p = Start-Process -FilePath $cli -ArgumentList 'auth','login','--no-banner','--color','never' -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
