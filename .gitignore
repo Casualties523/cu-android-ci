@@ -1,0 +1,11 @@
+Library/
+Temp/
+Obj/
+obj/
+Logs/
+UserSettings/
+build/
+out/
+*.apk
+dl/
+project.tar

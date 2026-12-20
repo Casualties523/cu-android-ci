@@ -1,0 +1,41 @@
+name: probe-assets
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 报告运行环境
+        run: |
+          echo "runner: $RUNNER_OS $(uname -m)"
+          df -h / | tail -1
+          free -g | head -2
+
+      - name: 探测工程分卷可下载性
+        run: |
+          set +e
+          urls="
+          https://aka.doubaocdn.com/s/vVVLgSAEkb
+          https://aka.doubaocdn.com/s/311wl7FqO4
+          https://aka.doubaocdn.com/s/asIhknTF9k
+          https://aka.doubaocdn.com/s/mjoN3UZd6Z
+          https://aka.doubaocdn.com/s/ouWY7zIqwm
+          "
+          i=0
+          for u in $urls; do
+            code=$(curl -sS -o /dev/null -w '%{http_code} %{size_download} %{speed_download}' --max-time 60 -L -r 0-1048575 "$u")
+            echo "part_$i -> $code  ($u)"
+            i=$((i+1))
+          done
+
+      - name: 探测 Unity 编辑器镜像可达性
+        run: |
+          set +e
+          for u in \
+            "https://download.unity3d.com/download_unity/61c2feb0970d/LinuxEditorInstaller/Unity-2022.3.20f1.tar.xz" \
+            "https://hub.docker.com/v2/repositories/unityci/editor/tags?page_size=5&name=2022.3.20f1" ; do
+            echo "== $u"
+            curl -sS -o /dev/null -w 'code=%{http_code} size=%{size_download}\n' --max-time 60 -L -r 0-2048 "$u"
+          done
