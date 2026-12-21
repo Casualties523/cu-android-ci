@@ -74,7 +74,7 @@ jobs:
           Pub "PHASE cli-ready $((Get-Item $cli).Length)"
 
           $signed = $false
-          for ($rot = 1; $rot -le 12; $rot++) {
+          for ($rot = 1; $rot -le 8; $rot++) {
             $o = "$env:TEMP\login$rot.out"; $e = "$env:TEMP\login$rot.err"
             Remove-Item $o,$e -ErrorAction SilentlyContinue
             $proc = Start-Process -FilePath $cli -ArgumentList 'auth','login','--no-banner','--color','never' -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
@@ -99,23 +99,20 @@ jobs:
             Set-Content -Path out\url.txt -Value $url -NoNewline
 
             $got = $false
-            for ($i = 1; $i -le 110; $i++) {
-              $r = & $cli auth accounts --no-banner --color never 2>&1 | Out-String
-              if ($r -match [regex]::Escape($MAIL) -or $r -match '(?<!not-)signed-in' -or $r -match 'isActive[\s\S]{0,80}?true') {
-                Write-Host "SIGNED_IN rot=$rot polls=$i"
-                Pub ("PHASE signed-in rot=" + $rot + " | " + ($r -replace '\s+',' '))
+            for ($i = 1; $i -le 156; $i++) {
+              $a = & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Out-String
+              if ($a -match 'Personal') {
+                Write-Host "LICENSE_OK rot=$rot polls=$i"
+                Pub ("PHASE license-ok rot=" + $rot + " polls=" + $i + " | " + ($a -replace '\s+',' '))
                 $got = $true; break
+              }
+              if ($i -eq 1) {
+                $ac = & $cli auth accounts --no-banner --color never 2>&1 | Out-String
+                Pub ("PHASE acct-sample | " + ($ac -replace '\s+',' '))
               }
               Start-Sleep -Seconds 5
             }
             if ($got) { $signed = $true; break }
-            Write-Host 'try activate anyway'
-            $tryact = & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Out-String
-            if ($tryact -match 'Personal') {
-              $signed = $true
-              Pub ("PHASE signed-in-via-activate rot=" + $rot + " | " + ($tryact -replace '\s+',' '))
-              break
-            }
             Pub "PHASE rot$rot expired"
             try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
           }
