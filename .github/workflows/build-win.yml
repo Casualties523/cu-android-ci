@@ -49,7 +49,7 @@ jobs:
           Write-Host "sanity exit=$($sp.ExitCode)"
           if ($sp.ExitCode -eq -1073741515) { throw 'Unity.exe cannot start (missing DLL)' }
 
-      - name: 登录并领 Personal 授权
+      - name: 登录并领 Personal 授权（链接自动轮换）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -61,56 +61,60 @@ jobs:
               try { Invoke-RestMethod -Method Post -Uri $uri -Headers $h -Body (@{ body = $t } | ConvertTo-Json) -TimeoutSec 25 | Out-Null; return $true }
               catch { Start-Sleep -Seconds 2 }
             }
-            try { Invoke-RestMethod -Method Post -Uri 'https://ntfy.sh/cu102signin7x4k9qx' -Body $t -TimeoutSec 20 | Out-Null } catch {}
+            try { Invoke-RestMethod -Method Post -Uri 'https://ntfy.sh/cu102signin7x4k9qx?cache=yes' -Body $t -TimeoutSec 20 | Out-Null } catch {}
             return $false
           }
+          $MAIL = '3698063280@qq.com'
 
           $cli = "$env:TEMP\unity.exe"
-          curl.exe -L --retry 3 -sS --show-error -o $cli 'https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.0.0/unity-windows-x64.exe'
+          if (-not (Test-Path $cli)) {
+            curl.exe -L --retry 3 -sS --show-error -o $cli 'https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.0.0/unity-windows-x64.exe'
+          }
           Write-Host "cli bytes=$((Get-Item $cli).Length)"
           Pub "PHASE cli-ready $((Get-Item $cli).Length)"
 
-          $o = "$env:TEMP\login.out"; $e = "$env:TEMP\login.err"
-          Remove-Item $o,$e -ErrorAction SilentlyContinue
-          $proc = Start-Process -FilePath $cli -ArgumentList 'auth','login','--no-banner','--color','never' -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
-          Write-Host "login pid=$($proc.Id)"
-          Pub "PHASE login-started pid=$($proc.Id)"
+          $signed = $false
+          for ($rot = 1; $rot -le 12; $rot++) {
+            $o = "$env:TEMP\login$rot.out"; $e = "$env:TEMP\login$rot.err"
+            Remove-Item $o,$e -ErrorAction SilentlyContinue
+            $proc = Start-Process -FilePath $cli -ArgumentList 'auth','login','--no-banner','--color','never' -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
+            Write-Host "rot=$rot pid=$($proc.Id)"
+            $url = $null
+            for ($i = 0; $i -lt 45; $i++) {
+              Start-Sleep -Seconds 2
+              $txt = ''
+              if (Test-Path $o) { $txt += (Get-Content $o -Raw) }
+              if (Test-Path $e) { $txt += (Get-Content $e -Raw) }
+              $m = [regex]::Match([string]$txt, 'https://services\.api\.unity\.com\S+')
+              if ($m.Success) { $url = $m.Value; break }
+            }
+            if (-not $url) {
+              Pub "PHASE rot$rot no-url"
+              try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
+              continue
+            }
+            Write-Host "rot=$rot URL=$url"
+            Pub "SIGNIN_URL=$url"
+            New-Item -ItemType Directory -Force -Path out | Out-Null
+            Set-Content -Path out\url.txt -Value $url -NoNewline
 
-          $url = $null
-          for ($i = 0; $i -lt 45; $i++) {
-            Start-Sleep -Seconds 2
-            $txt = ''
-            if (Test-Path $o) { $txt += (Get-Content $o -Raw) }
-            if (Test-Path $e) { $txt += (Get-Content $e -Raw) }
-            $m = [regex]::Match([string]$txt, 'https://services\.api\.unity\.com\S+')
-            if ($m.Success) { $url = $m.Value; break }
+            $got = $false
+            for ($i = 1; $i -le 110; $i++) {
+              $r = & $cli auth accounts --no-banner --color never 2>&1 | Out-String
+              if ($r -match [regex]::Escape($MAIL)) { Write-Host "SIGNED_IN rot=$rot polls=$i"; $got = $true; break }
+              Start-Sleep -Seconds 5
+            }
+            if ($got) { $signed = $true; Pub "PHASE signed-in rot=$rot"; break }
+            Pub "PHASE rot$rot expired"
+            try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
           }
-          if (-not $url) {
-            $dump = ''
-            if (Test-Path $o) { $dump += (Get-Content $o -Raw) }
-            if (Test-Path $e) { $dump += (Get-Content $e -Raw) }
-            Write-Host "NO_URL"; Write-Host $dump
-            Pub ("PHASE no-url | " + ($dump -replace '\s+',' ').Substring(0, [Math]::Min(1200, ($dump -replace '\s+',' ').Length)))
-            exit 1
-          }
-          New-Item -ItemType Directory -Force -Path out | Out-Null
-          Set-Content -Path out\url.txt -Value $url -NoNewline
-          Write-Host "URL=$url"
-          Pub "SIGNIN_URL=$url"
+          if (-not $signed) { Write-Host 'NOT_SIGNED_IN'; Pub 'PHASE give-up'; exit 1 }
 
-          $ok = $false
-          for ($i = 1; $i -le 150; $i++) {
-            $r = & $cli auth accounts --no-banner --color never 2>&1 | Out-String
-            if ($r -match 'signed-in') { Write-Host "SIGNED_IN after $i polls"; Pub "PHASE signed-in polls=$i"; $ok = $true; break }
-            if ($i % 15 -eq 0) { Pub ("PHASE waiting polls=" + $i + " | " + (($r -replace '\s+',' ')).Substring(0,[Math]::Min(300,($r -replace '\s+',' ').Length))) }
-            Start-Sleep -Seconds 12
-          }
-          if (-not $ok) { Write-Host 'NOT_SIGNED_IN'; Pub 'PHASE not-signed-in'; exit 1 }
-
-          & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Select-Object -Last 12 | Out-String | Write-Host
+          $act = & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Out-String
+          Write-Host $act
           $ls = & $cli license status --no-banner --color never 2>&1 | Out-String
           Write-Host $ls
-          Pub ("PHASE license | " + ($ls -replace '\s+',' '))
+          Pub ("PHASE license | " + (($ls -replace '\s+',' ')))
           Get-ChildItem "$env:LOCALAPPDATA\Unity\licenses" -ErrorAction SilentlyContinue | Select Name,Length
 
       - uses: actions/upload-artifact@v4
