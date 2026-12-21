@@ -101,10 +101,21 @@ jobs:
             $got = $false
             for ($i = 1; $i -le 110; $i++) {
               $r = & $cli auth accounts --no-banner --color never 2>&1 | Out-String
-              if ($r -match [regex]::Escape($MAIL)) { Write-Host "SIGNED_IN rot=$rot polls=$i"; $got = $true; break }
+              if ($r -match [regex]::Escape($MAIL) -or $r -match '(?<!not-)signed-in' -or $r -match 'isActive[\s\S]{0,80}?true') {
+                Write-Host "SIGNED_IN rot=$rot polls=$i"
+                Pub ("PHASE signed-in rot=" + $rot + " | " + ($r -replace '\s+',' '))
+                $got = $true; break
+              }
               Start-Sleep -Seconds 5
             }
-            if ($got) { $signed = $true; Pub "PHASE signed-in rot=$rot"; break }
+            if ($got) { $signed = $true; break }
+            Write-Host 'try activate anyway'
+            $tryact = & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Out-String
+            if ($tryact -match 'Personal') {
+              $signed = $true
+              Pub ("PHASE signed-in-via-activate rot=" + $rot + " | " + ($tryact -replace '\s+',' '))
+              break
+            }
             Pub "PHASE rot$rot expired"
             try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
           }
