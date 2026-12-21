@@ -79,7 +79,7 @@ jobs:
             Write-Host "cmdline bytes=$((Get-Item cmdline.zip).Length)"
             Remove-Item cmdx -Recurse -Force -ErrorAction SilentlyContinue
             Expand-Archive -Path cmdline.zip -DestinationPath cmdx -Force
-            New-Item -ItemType Directory -Force -Path "$sdk\cmdline-tools" | Out-Null
+            New-Item -ItemType Directory -Force -Path "$sdk\cmdline-tools\latest" | Out-Null
             Copy-Item 'cmdx\cmdline-tools\*' -Destination "$sdk\cmdline-tools\latest" -Recurse -Force
             $sm = "$sdk\cmdline-tools\latest\bin\sdkmanager.bat"
             Write-Host ("sdkmanager=" + (Test-Path $sm) + " j17=" + $env:JAVA_HOME_17_X64)
