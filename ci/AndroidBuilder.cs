@@ -46,16 +46,49 @@ public static class AndroidBuilder
         }
     }
 
+    private static string Pick(string[] c)
+    {
+        foreach (var x in c) if (!string.IsNullOrEmpty(x) && Directory.Exists(x)) return x;
+        return null;
+    }
+
+    private static void SetStatic(System.Type t, string prop, string v)
+    {
+        if (string.IsNullOrEmpty(v)) return;
+        try
+        {
+            var p = t.GetProperty(prop, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            if (p != null && p.CanWrite) { p.SetValue(null, v); return; }
+        }
+        catch (System.Exception e) { Debug.LogWarning("[CI] set " + prop + " fail: " + e.Message); }
+    }
+
     private static void ConfigurePlayer()
     {
         // 把工具链路径写进 EditorPrefs，避免 "JDK not found"
-        var ejdk = System.Environment.GetEnvironmentVariable("UNITY_JDK");
-        var esdk = System.Environment.GetEnvironmentVariable("UNITY_SDK");
-        var endk = System.Environment.GetEnvironmentVariable("UNITY_NDK");
-        if (!string.IsNullOrEmpty(ejdk)) EditorPrefs.SetString("JdkPath", ejdk);
-        if (!string.IsNullOrEmpty(esdk)) EditorPrefs.SetString("AndroidSdkRoot", esdk);
-        if (!string.IsNullOrEmpty(endk)) EditorPrefs.SetString("AndroidNdkRoot", endk);
-        Debug.Log("[CI] jdk=" + ejdk + " sdk=" + esdk + " ndk=" + endk);
+        var player = Path.Combine(EditorApplication.applicationContentsPath, "PlaybackEngines/AndroidPlayer");
+        var jdk = Pick(new[] { Path.Combine(player, "OpenJDK"),
+            System.Environment.GetEnvironmentVariable("UNITY_JDK"),
+            System.Environment.GetEnvironmentVariable("JAVA_HOME_11_X64"),
+            System.Environment.GetEnvironmentVariable("JAVA_HOME_17_X64"),
+            System.Environment.GetEnvironmentVariable("JAVA_HOME") });
+        var sdk = Pick(new[] { Path.Combine(player, "SDK"), System.Environment.GetEnvironmentVariable("UNITY_SDK") });
+        var ndk = Pick(new[] { Path.Combine(player, "NDK"), System.Environment.GetEnvironmentVariable("UNITY_NDK") });
+        Debug.Log("[CI] tools jdk=" + jdk + " sdk=" + sdk + " ndk=" + ndk);
+        if (!string.IsNullOrEmpty(jdk)) EditorPrefs.SetString("JdkPath", jdk);
+        if (!string.IsNullOrEmpty(sdk)) EditorPrefs.SetString("AndroidSdkRoot", sdk);
+        if (!string.IsNullOrEmpty(ndk)) EditorPrefs.SetString("AndroidNdkRoot", ndk);
+        // 反射写 UnityEditor.Android.AndroidExternalToolsSettings（直接引用有程序集可见性风险）
+        foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
+        {
+            var t = asm.GetType("UnityEditor.Android.AndroidExternalToolsSettings");
+            if (t == null) continue;
+            SetStatic(t, "jdkRootPath", jdk);
+            SetStatic(t, "sdkRootPath", sdk);
+            SetStatic(t, "ndkRootPath", ndk);
+            Debug.Log("[CI] AndroidExternalToolsSettings <- " + asm.GetName().Name);
+            break;
+        }
 
         PlayerSettings.companyName = "CasualtiesUnknown";
         PlayerSettings.productName = "Casualties Unknown";

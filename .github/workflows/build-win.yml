@@ -43,6 +43,10 @@ jobs:
           Write-Host "unity bytes=$((Get-Item $u).Length) files=$((Get-ChildItem "$dst\Editor" -Recurse -File).Count)"
           $ap = "$dst\Editor\Data\PlaybackEngines\AndroidPlayer"
           Write-Host ("android_player=" + (Test-Path $ap))
+          Get-ChildItem $ap -Directory -ErrorAction SilentlyContinue | Select -Expand Name | ForEach-Object { Write-Host "AP_DIR=$_" }
+          foreach ($k in 'OpenJDK','SDK','NDK') { Write-Host ("AP_HAS " + $k + "=" + (Test-Path (Join-Path $ap $k))) }
+          Write-Host "JAVA_HOME_11=$env:JAVA_HOME_11_X64"
+          Write-Host "JAVA_HOME_17=$env:JAVA_HOME_17_X64"
           if (-not (Test-Path $ap)) { throw 'AndroidPlayer missing' }
           $slog = "$env:TEMP\sanity.log"
           $sp = Start-Process -FilePath $u -ArgumentList @('-batchmode','-nographics','-quit','-logFile',$slog) -Wait -PassThru -NoNewWindow
