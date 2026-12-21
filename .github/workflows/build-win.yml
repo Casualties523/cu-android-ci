@@ -190,11 +190,18 @@ jobs:
             build.log
           if-no-files-found: warn
 
+      - name: 收集 license 供诊断
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path licenses | Out-Null
+          Copy-Item "$env:LOCALAPPDATA\Unity\licenses\*" -Destination licenses -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem licenses -Recurse -ErrorAction SilentlyContinue | Select FullName,Length
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: win-license
           path: |
-            /home/runneradmin/AppData/Local/Unity/licenses/
-            C:/Users/runneradmin/AppData/Local/Unity/licenses/
+            licenses/
           if-no-files-found: warn

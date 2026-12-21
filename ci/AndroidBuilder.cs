@@ -61,7 +61,7 @@ public static class AndroidBuilder
         PlayerSettings.SetIl2CppCompilerConfiguration(BuildTargetGroup.Android, Il2CppCompilerConfiguration.Release);
         // 反导出工程里大量按名字反射/反序列化的类型，关掉托管裁剪避免被裁坏
         PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Disabled);
-        PlayerSettings.SetIl2CppCodeGeneration(BuildTargetGroup.Android, Il2CppCodeGeneration.OptimizeSpeed);
+        // SetIl2CppCodeGeneration 在 2022.3 的流转里存在但类型不可见，Release 配置默认即 OptimizeSpeed，此处不设
 
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         Debug.Log("[CI] backend=IL2CPP arch=" + PlayerSettings.Android.targetArchitectures +
