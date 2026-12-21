@@ -1,0 +1,26 @@
+name: probe-jdk
+
+on:
+  workflow_dispatch:
+
+jobs:
+  jdk:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: 检查 Android 模块内容与 runner 自带 JDK
+        run: |
+          Write-Host "JAVA_HOME=$env:JAVA_HOME"
+          Write-Host "JAVA_HOME_11=$env:JAVA_HOME_11_X64"
+          Write-Host "JAVA_HOME_17=$env:JAVA_HOME_17_X64"
+          $m = 'https://download.unity3d.com/download_unity/96770f904ca7/TargetSupportInstaller/UnitySetup-Android-Support-for-Editor-2022.3.62f3.exe'
+          $f = "$env:TEMP\and.exe"
+          curl.exe -L --retry 3 -sS -o $f $m
+          Write-Host "module bytes=$((Get-Item $f).Length)"
+          Start-Process -FilePath $f -ArgumentList '/S','/D=C:\andt' -Wait
+          Get-ChildItem C:\andt -Directory -ErrorAction SilentlyContinue | Select Name | Out-String | Write-Host
+          Get-ChildItem C:\andt -Recurse -Depth 2 -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match 'OpenJDK|SDK|NDK|jdk|build-tools' } | Select FullName | Out-String | Write-Host
