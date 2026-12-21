@@ -97,6 +97,15 @@ jobs:
             & java -version 2>&1 | Write-Host
             cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" `"platform-tools`" `"platforms;android-33`" `"build-tools;33.0.2`" 2>&1" | Write-Host
             cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" --licenses 2>&1" | Write-Host
+            # Unity 2022.3 只认 cmdline-tools/6.0 目录名，latest 要再复制一份
+            $ctl = "$sdk\cmdline-tools"
+            if (Test-Path "$ctl\latest\source.properties") {
+              foreach ($v in '6.0') {
+                if (-not (Test-Path "$ctl\$v")) { Copy-Item "$ctl\latest" "$ctl\$v" -Recurse -Force }
+                (Get-Content "$ctl\$v\source.properties") -replace 'Pkg.Revision=.*','Pkg.Revision=6.0' | Set-Content "$ctl\$v\source.properties"
+                Write-Host ("cmdline-tools " + $v + " ok=" + (Test-Path "$ctl\$v\source.properties"))
+              }
+            }
           }
           Write-Host '=== SDK 目录 ==='
           Get-ChildItem $sdk -Directory -ErrorAction SilentlyContinue | Select -Expand Name | ForEach-Object { Write-Host "SDK_DIR=$_" }
