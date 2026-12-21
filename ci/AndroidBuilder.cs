@@ -48,6 +48,15 @@ public static class AndroidBuilder
 
     private static void ConfigurePlayer()
     {
+        // 把工具链路径写进 EditorPrefs，避免 "JDK not found"
+        var ejdk = System.Environment.GetEnvironmentVariable("UNITY_JDK");
+        var esdk = System.Environment.GetEnvironmentVariable("UNITY_SDK");
+        var endk = System.Environment.GetEnvironmentVariable("UNITY_NDK");
+        if (!string.IsNullOrEmpty(ejdk)) EditorPrefs.SetString("JdkPath", ejdk);
+        if (!string.IsNullOrEmpty(esdk)) EditorPrefs.SetString("AndroidSdkRoot", esdk);
+        if (!string.IsNullOrEmpty(endk)) EditorPrefs.SetString("AndroidNdkRoot", endk);
+        Debug.Log("[CI] jdk=" + ejdk + " sdk=" + esdk + " ndk=" + endk);
+
         PlayerSettings.companyName = "CasualtiesUnknown";
         PlayerSettings.productName = "Casualties Unknown";
         PlayerSettings.bundleVersion = "1.0.2";

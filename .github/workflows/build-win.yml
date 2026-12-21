@@ -49,6 +49,54 @@ jobs:
           Write-Host "sanity exit=$($sp.ExitCode)"
           if ($sp.ExitCode -eq -1073741515) { throw 'Unity.exe cannot start (missing DLL)' }
 
+      - name: 准备 Android 工具链（JDK/SDK/NDK，缺什么补什么）
+        run: |
+          $dst = 'C:\Unity\2022.3.62f3'
+          $ap = "$dst\Editor\Data\PlaybackEngines\AndroidPlayer"
+          Write-Host '=== AndroidPlayer 顶层 ==='
+          Get-ChildItem $ap -Directory -ErrorAction SilentlyContinue | Select -Expand Name | Write-Host
+
+          $jdk = "$ap\OpenJDK"
+          if (-not (Test-Path "$jdk\bin\java.exe")) {
+            Write-Host 'JDK 缺失，下载 Temurin 11'
+            curl.exe -L --retry 3 -sS -o jdk.zip 'https://api.adoptium.net/v3/binary/latest/11/ga/windows/x64/jdk/hotspot/normal/eclipse'
+            Write-Host "jdk.zip bytes=$((Get-Item jdk.zip).Length)"
+            Expand-Archive -Path jdk.zip -DestinationPath jdkx -Force
+            $inner = Get-ChildItem jdkx -Directory | Select-Object -First 1
+            New-Item -ItemType Directory -Force -Path $jdk | Out-Null
+            Copy-Item "$($inner.FullName)\*" -Destination $jdk -Recurse -Force
+            Write-Host ("jdk ok=" + (Test-Path "$jdk\bin\java.exe"))
+          } else { Write-Host 'JDK 已随模块安装' }
+
+          $sdk = "$ap\SDK"
+          $ndk = "$ap\NDK"
+          Write-Host ("sdk=" + (Test-Path $sdk) + " ndk=" + (Test-Path $ndk))
+          if (-not (Test-Path $sdk)) {
+            curl.exe -L --retry 3 -sS -o cmdline.zip 'https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip'
+            Write-Host "cmdline bytes=$((Get-Item cmdline.zip).Length)"
+            Expand-Archive -Path cmdline.zip -DestinationPath cmdx -Force
+            New-Item -ItemType Directory -Force -Path $sdk | Out-Null
+            Copy-Item 'cmdx\cmdline-tools\*' -Destination $sdk -Recurse -Force
+            New-Item -ItemType Directory -Force -Path "$sdk\cmdline-tools" | Out-Null
+            Move-Item "$sdk\bin","$sdk\lib","$sdk\source.properties" -Destination "$sdk\cmdline-tools" -Force -ErrorAction SilentlyContinue
+            $sm = "$sdk\cmdline-tools\bin\sdkmanager.bat"
+            Write-Host ("sdkmanager=" + (Test-Path $sm))
+            cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" `"platform-tools`" `"platforms;android-33`" `"build-tools;33.0.2`""
+            cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" --licenses"
+          }
+          if (-not (Test-Path $ndk)) {
+            Write-Host 'NDK 缺失，下载 r23b'
+            curl.exe -L --retry 3 -sS -o ndk.zip 'https://dl.google.com/android/repository/android-ndk-r23b-windows.zip'
+            Write-Host "ndk.zip bytes=$((Get-Item ndk.zip).Length)"
+            Expand-Archive -Path ndk.zip -DestinationPath ndkx -Force
+            $n = Get-ChildItem ndkx -Directory | Select-Object -First 1
+            Move-Item $n.FullName $ndk -Force
+          }
+          Write-Host ("final jdk=" + (Test-Path "$jdk\bin\java.exe") + " sdk=" + (Test-Path $sdk) + " ndk=" + (Test-Path $ndk))
+          "UNITY_JDK=$jdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "UNITY_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "UNITY_NDK=$ndk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: 登录并领 Personal 授权（链接自动轮换）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
