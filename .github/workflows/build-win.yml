@@ -77,7 +77,7 @@ jobs:
           for ($rot = 1; $rot -le 8; $rot++) {
             $o = "$env:TEMP\login$rot.out"; $e = "$env:TEMP\login$rot.err"
             Remove-Item $o,$e -ErrorAction SilentlyContinue
-            $proc = Start-Process -FilePath $cli -ArgumentList 'auth','login','--no-banner','--color','never' -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
+            $proc = Start-Process -FilePath $cli -ArgumentList 'auth','login','--insecure-storage','--no-banner','--color','never' -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
             Write-Host "rot=$rot pid=$($proc.Id)"
             $url = $null
             for ($i = 0; $i -lt 45; $i++) {
@@ -113,7 +113,12 @@ jobs:
               Start-Sleep -Seconds 5
             }
             if ($got) { $signed = $true; break }
-            Pub "PHASE rot$rot expired"
+            $lt = ''
+            if (Test-Path $o) { $lt += (Get-Content $o -Raw) }
+            if (Test-Path $e) { $lt += ' ERR:' + (Get-Content $e -Raw) }
+            $lt = ($lt -replace '\s+',' ')
+            if ($lt.Length -gt 350) { $lt = $lt.Substring(0,350) }
+            Pub ("PHASE rot" + $rot + " expired exited=" + $proc.HasExited + " | " + $lt)
             try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
           }
           if (-not $signed) { Write-Host 'NOT_SIGNED_IN'; Pub 'PHASE give-up'; exit 1 }
