@@ -53,6 +53,14 @@ jobs:
           Write-Host "sanity exit=$($sp.ExitCode)"
           if ($sp.ExitCode -eq -1073741515) { throw 'Unity.exe cannot start (missing DLL)' }
 
+      - name: 恢复 Unity 账号凭据（免登录）
+        uses: actions/cache@v4
+        with:
+          path: C:\Users\runneradmin\AppData\Roaming\UnityHub
+          key: unityhub-acct-${{ github.run_id }}
+          restore-keys: |
+            unityhub-acct-
+
       - name: 准备 Android 工具链（JDK/SDK/NDK，缺什么补什么）
         run: |
           $dst = 'C:\Unity\2022.3.62f3'
@@ -137,7 +145,15 @@ jobs:
           Pub "PHASE cli-ready $((Get-Item $cli).Length)"
 
           $signed = $false
+          # 先试直接用缓存下来的账号凭据领授权，成功就完全不需要人工点链接
+          $pre = & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Out-String
+          Write-Host ("pre-activate: " + ($pre -replace '\s+',' '))
+          if ($pre -match 'Personal') {
+            Pub ("PHASE license-from-store | " + ($pre -replace '\s+',' '))
+            $signed = $true
+          }
           for ($rot = 1; $rot -le 8; $rot++) {
+            if ($signed) { break }
             $o = "$env:TEMP\login$rot.out"; $e = "$env:TEMP\login$rot.err"
             Remove-Item $o,$e -ErrorAction SilentlyContinue
             $proc = Start-Process -FilePath $cli -ArgumentList 'auth','login','--insecure-storage','--no-banner','--color','never' -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
