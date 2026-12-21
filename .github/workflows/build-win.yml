@@ -57,10 +57,10 @@ jobs:
         run: |
           $dst = 'C:\Unity\2022.3.62f3'
           $ap = "$dst\Editor\Data\PlaybackEngines\AndroidPlayer"
-          Write-Host '=== AndroidPlayer 顶层 ==='
-          Get-ChildItem $ap -Directory -ErrorAction SilentlyContinue | Select -Expand Name | Write-Host
-
           $jdk = "$ap\OpenJDK"
+          $sdk = "$ap\SDK"
+          $ndk = "$ap\NDK"
+
           if (-not (Test-Path "$jdk\bin\java.exe")) {
             Write-Host 'JDK 缺失，下载 Temurin 11'
             curl.exe -L --retry 3 -sS -o jdk.zip 'https://api.adoptium.net/v3/binary/latest/11/ga/windows/x64/jdk/hotspot/normal/eclipse'
@@ -69,34 +69,45 @@ jobs:
             $inner = Get-ChildItem jdkx -Directory | Select-Object -First 1
             New-Item -ItemType Directory -Force -Path $jdk | Out-Null
             Copy-Item "$($inner.FullName)\*" -Destination $jdk -Recurse -Force
-            Write-Host ("jdk ok=" + (Test-Path "$jdk\bin\java.exe"))
-          } else { Write-Host 'JDK 已随模块安装' }
+          }
+          Write-Host ("jdk ok=" + (Test-Path "$jdk\bin\java.exe"))
 
-          $sdk = "$ap\SDK"
-          $ndk = "$ap\NDK"
-          Write-Host ("sdk=" + (Test-Path $sdk) + " ndk=" + (Test-Path $ndk))
-          if (-not (Test-Path $sdk)) {
+          if (-not (Test-Path "$sdk\build-tools\33.0.2\aapt2.exe") -or -not (Test-Path "$sdk\platforms\android-33\android.jar") -or -not (Test-Path "$sdk\platform-tools\adb.exe")) {
+            Write-Host '=== 安装 Android SDK 组件 ==='
+            Remove-Item $sdk -Recurse -Force -ErrorAction SilentlyContinue
             curl.exe -L --retry 3 -sS -o cmdline.zip 'https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip'
             Write-Host "cmdline bytes=$((Get-Item cmdline.zip).Length)"
+            Remove-Item cmdx -Recurse -Force -ErrorAction SilentlyContinue
             Expand-Archive -Path cmdline.zip -DestinationPath cmdx -Force
-            New-Item -ItemType Directory -Force -Path $sdk | Out-Null
-            Copy-Item 'cmdx\cmdline-tools\*' -Destination $sdk -Recurse -Force
             New-Item -ItemType Directory -Force -Path "$sdk\cmdline-tools" | Out-Null
-            Move-Item "$sdk\bin","$sdk\lib","$sdk\source.properties" -Destination "$sdk\cmdline-tools" -Force -ErrorAction SilentlyContinue
-            $sm = "$sdk\cmdline-tools\bin\sdkmanager.bat"
-            Write-Host ("sdkmanager=" + (Test-Path $sm))
-            cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" `"platform-tools`" `"platforms;android-33`" `"build-tools;33.0.2`""
-            cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" --licenses"
+            Copy-Item 'cmdx\cmdline-tools\*' -Destination "$sdk\cmdline-tools\latest" -Recurse -Force
+            $sm = "$sdk\cmdline-tools\latest\bin\sdkmanager.bat"
+            Write-Host ("sdkmanager=" + (Test-Path $sm) + " j17=" + $env:JAVA_HOME_17_X64)
+            # sdkmanager 需要 JDK 17（class 61），Unity 自身用 JDK 11，这里临时切 JAVA_HOME
+            $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+            $env:Path = "$env:JAVA_HOME\bin;$env:Path"
+            & java -version 2>&1 | Write-Host
+            cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" `"platform-tools`" `"platforms;android-33`" `"build-tools;33.0.2`" 2>&1" | Write-Host
+            cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" --licenses 2>&1" | Write-Host
           }
-          if (-not (Test-Path $ndk)) {
+          Write-Host '=== SDK 目录 ==='
+          Get-ChildItem $sdk -Directory -ErrorAction SilentlyContinue | Select -Expand Name | ForEach-Object { Write-Host "SDK_DIR=$_" }
+          $okSdk = (Test-Path "$sdk\build-tools\33.0.2\aapt2.exe") -and (Test-Path "$sdk\platforms\android-33\android.jar") -and (Test-Path "$sdk\platform-tools\adb.exe")
+          Write-Host ("SDK_OK=" + $okSdk)
+          if (-not $okSdk) { throw 'Android SDK 组件安装失败' }
+
+          if (-not (Test-Path "$ndk\source.properties")) {
             Write-Host 'NDK 缺失，下载 r23b'
             curl.exe -L --retry 3 -sS -o ndk.zip 'https://dl.google.com/android/repository/android-ndk-r23b-windows.zip'
             Write-Host "ndk.zip bytes=$((Get-Item ndk.zip).Length)"
+            Remove-Item ndkx -Recurse -Force -ErrorAction SilentlyContinue
             Expand-Archive -Path ndk.zip -DestinationPath ndkx -Force
             $n = Get-ChildItem ndkx -Directory | Select-Object -First 1
+            Remove-Item $ndk -Recurse -Force -ErrorAction SilentlyContinue
             Move-Item $n.FullName $ndk -Force
           }
-          Write-Host ("final jdk=" + (Test-Path "$jdk\bin\java.exe") + " sdk=" + (Test-Path $sdk) + " ndk=" + (Test-Path $ndk))
+          Write-Host ("NDK_OK=" + (Test-Path "$ndk\source.properties"))
+
           "UNITY_JDK=$jdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "UNITY_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "UNITY_NDK=$ndk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
