@@ -98,17 +98,49 @@ public static class CuMods
         Debug.Log("[CuMods] game=" + GameVersion + " " + Summary + Detail());
     }
 
+    /// <summary>主模组目录：Android/data/<pkg>/files/Mods，免权限可写。</summary>
+    public static string PrimaryDir
+    {
+        get
+        {
+            try { return Path.Combine(Application.persistentDataPath, "Mods"); }
+            catch { return "?"; }
+        }
+    }
+
     private static List<string> Roots()
     {
         List<string> roots = new List<string>();
-        try { roots.Add(Path.Combine(Application.persistentDataPath, "Mods")); } catch { }
+        try { roots.Add(PrimaryDir); } catch { }
         try { roots.Add("/sdcard/CUMods"); } catch { }
         return roots;
     }
 
+    /// <summary>把包内的内置模组落盘到主目录一次，让用户在文件管理器里看得见、改得动。</summary>
+    private static void SeedBundled(string dir, byte[] raw, byte[] sig)
+    {
+        try
+        {
+            string dst = Path.Combine(PrimaryDir, dir);
+            string jsonPath = Path.Combine(dst, "mod.json");
+            if (File.Exists(jsonPath)) return;              // 已存在（用户可能改过）不覆盖
+            Directory.CreateDirectory(dst);
+            File.WriteAllBytes(jsonPath, raw);
+            if (sig != null) File.WriteAllBytes(Path.Combine(dst, "mod.sig"), sig);
+            Debug.Log("[CuMods] seeded " + dir + " -> " + dst);
+        }
+        catch (Exception e) { Debug.LogWarning("[CuMods] seed " + dir + " failed: " + e.Message); }
+    }
+
+    private static bool HasId(string id)
+    {
+        for (int i = 0; i < All.Count; i++) if (All[i].id == id) return true;
+        return false;
+    }
+
     private static void ScanAll()
     {
-        // 1) 外部目录（用户自己拷进去的）
+        // 1) 外部目录（用户自己拷进去的）——先扫，外部同 id 优先级高于内置
         List<string> roots = Roots();
         for (int r = 0; r < roots.Count; r++)
         {
@@ -135,7 +167,23 @@ public static class CuMods
             TextAsset jsonAsset = Resources.Load<TextAsset>("Mods/" + dir + "/mod.json");
             TextAsset sigAsset = Resources.Load<TextAsset>("Mods/" + dir + "/mod.sig");
             if (jsonAsset == null) { AddBad(dir, "bundled", "缺 mod.json"); continue; }
-            try { LoadBundled(dir, jsonAsset.bytes, sigAsset != null ? sigAsset.bytes : null, "bundled:" + dir); }
+            byte[] sigBytes = sigAsset != null ? sigAsset.bytes : null;
+            SeedBundled(dir, jsonAsset.bytes, sigBytes);
+            try
+            {
+                LoadBundled(dir, jsonAsset.bytes, sigBytes, "bundled:" + dir);
+                // 去重：外部同名包已加载时，内置这份作废（外部优先）
+                ModRecord last = All[All.Count - 1];
+                for (int k = 0; k < All.Count - 1; k++)
+                {
+                    if (All[k].id == last.id)
+                    {
+                        All.RemoveAt(All.Count - 1);
+                        All[k].Note("外部同 id 包覆盖了内置包");
+                        break;
+                    }
+                }
+            }
             catch (Exception e) { AddBad(dir, "bundled", e.Message); }
         }
     }

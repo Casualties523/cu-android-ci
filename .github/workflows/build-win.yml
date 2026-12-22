@@ -233,6 +233,7 @@ jobs:
           Copy-Item ci\CuCursor.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuCursor.cs -Force
           Copy-Item ci\CuMods.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuMods.cs -Force
           Copy-Item ci\CuModCrypto.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModCrypto.cs -Force
+          Copy-Item ci\CuModsPanel.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModsPanel.cs -Force
           "assets=$( (Get-ChildItem ExportedProject\Assets -Recurse -File).Count )"
 
       - name: 应用脚本编译修正
