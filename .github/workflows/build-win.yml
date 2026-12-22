@@ -244,6 +244,7 @@ jobs:
           "dummy_left=$((Select-String -Path ExportedProject\Assets\Shader\*.shader -Pattern 'DummyShaderTextExporter' -List | Measure-Object).Count)"
 
       - name: 构建 APK
+        timeout-minutes: 60
         run: |
           $u = 'C:\Unity\2022.3.62f3\Editor\Unity.exe'
           if (-not (Test-Path $u)) { throw "Unity.exe missing: $u" }
@@ -266,6 +267,18 @@ jobs:
           $apks | Select FullName,Length | Out-String | Write-Host
           if (-not $apks) { Write-Host 'NO_APK'; exit 1 }
 
+      - name: 归档 Unity 编辑器日志
+        if: always()
+        shell: pwsh
+        run: |
+          $d = "$env:LOCALAPPDATA\Unity\Editor"
+          if (Test-Path $d) {
+            New-Item -ItemType Directory -Force -Path editorlog | Out-Null
+            Copy-Item "$d\Editor.log" -Destination editorlog -Force -ErrorAction SilentlyContinue
+            Copy-Item "$d\Editor-prev.log" -Destination editorlog -Force -ErrorAction SilentlyContinue
+            Get-ChildItem editorlog | Select Name,Length | Out-String | Write-Host
+          } else { Write-Host 'NO_EDITOR_LOG_DIR' }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -273,6 +286,13 @@ jobs:
           path: |
             **/*.apk
             build.log
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cu-editor-log
+          path: editorlog/
           if-no-files-found: warn
 
       - name: 收集 license 供诊断
