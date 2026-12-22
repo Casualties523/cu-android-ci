@@ -248,6 +248,17 @@ jobs:
           python ci\fix_render.py ExportedProject
           "dummy_left=$((Select-String -Path ExportedProject\Assets\Shader\*.shader -Pattern 'DummyShaderTextExporter' -List | Measure-Object).Count)"
 
+      - name: 修复语言包（Lang → Resources）
+        run: |
+          python ci\fix_lang.py ExportedProject
+          Get-ChildItem ExportedProject\Assets\Resources\Lang | ForEach-Object { Write-Host "lang=$($_.Name) $($_.Length)" }
+          Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Locale.cs -Pattern 'lang from Resources' | Measure-Object | ForEach-Object { Write-Host "locale_patched=$($_.Count)" }
+
+      - name: 补运行时判空（标题场景 NRE）
+        run: |
+          python ci\fix_guards.py ExportedProject
+          Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\*.cs -Pattern '\[CI-Guard\]' | Measure-Object | ForEach-Object { Write-Host "guards=$($_.Count)" }
+
       - name: 装入签名模组（mods 目录）
         run: |
           python ci\fix_mods.py ExportedProject

@@ -87,13 +87,9 @@ public static class CuModAssets
 
     public static string Sha256Hex(byte[] data)
     {
-        using (SHA256 sha = SHA256.Create())
-        {
-            byte[] h = sha.ComputeHash(data);
-            System.Text.StringBuilder sb = new System.Text.StringBuilder(h.Length * 2);
-            for (int i = 0; i < h.Length; i++) sb.Append(h[i].ToString("x2"));
-            return sb.ToString();
-        }
+        // 走 CuModCrypto 的纯托管 SHA-256：IL2CPP 上 System.Security.Cryptography
+        // 的 SHA 实现不可靠，签名与资源哈希必须用同一套算法，否则手机上必然对不上。
+        return CuModCrypto.Sha256Hex(data);
     }
 
     // ---------------- 装载 ----------------
