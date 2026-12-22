@@ -17,6 +17,11 @@ import re
 import sys
 import glob
 
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"
 ROOT = os.path.abspath(ROOT)
 
@@ -428,7 +433,7 @@ def tmp_font_fix():
             if n.startswith(stem) and "atlas" in n
         ]
         if not cands:
-            log("WARN 字体 %s 图集缺失且找不到候选纹理: %s" % (fname, missing))
+            log("WARN font %s atlas missing, no candidates: %s" % (fname, missing))
             continue
         # 去重（同一 name 只在 dict 里一份），按尾部编号排序
         cands = sorted(set(cands), key=lambda x: (sort_key(x[0]), x[0]))
@@ -438,7 +443,7 @@ def tmp_font_fix():
         t = t[: mm.start(2)] + new_block + t[mm.end(2):]
         write(f, t)
         fixed_fonts.append((fname, len(cands), guids[0][:8] if guids else "-"))
-    log("TMP 字体图集重建: %s" % (fixed_fonts or "无需修复"))
+    log("TMP font atlas rebuilt: %s" % (fixed_fonts or "无需修复"))
 
     # 图集纹理改可读 + 不压缩（动态字体运行时需要读像素）
     touched = 0
@@ -455,7 +460,7 @@ def tmp_font_fix():
         t = re.sub(r"alphaIsTransparency: \d+", "alphaIsTransparency: 1", t)
         write(meta, t)
         touched += 1
-    log("图集纹理设为可读/不压缩: %d 个" % touched)
+    log("atlas textures set readable/uncompressed: %d" % touched)
 
 
 # --------------------------------------------------------------------------
@@ -504,7 +509,7 @@ def feature_pass_shader_names():
 
 def shader_fix():
     forced_blit = feature_pass_shader_names()
-    log("全屏合成 pass 对应 shader(强制直通): %s" % (sorted(forced_blit) or "无"))
+    log("fullscreen pass shaders (forced blit): %s" % (sorted(forced_blit) or "无"))
     replaced = {}
     for f in glob.glob(os.path.join(ROOT, "Assets", "Shader", "*.shader")):
         t = read(f)
@@ -531,9 +536,9 @@ def shader_fix():
         replaced.setdefault(kind, []).append(name)
     for k, v in replaced.items():
         if k == "keep":
-            log("保留真实 shader: %d 个" % len(v))
+            log("kept real shaders: %d" % len(v))
             continue
-        log("替换占位 shader[%s]: %d 个 -> %s" % (k, len(v), ", ".join(sorted(v)[:8]) + (" ..." if len(v) > 8 else "")))
+        log("replaced dummy shaders [%s]: %d -> %s" % (k, len(v), ", ".join(sorted(v)[:8]) + (" ..." if len(v) > 8 else "")))
 
 
 def shader_guids(names):
@@ -573,13 +578,13 @@ def always_include():
     ]
     guids = shader_guids(set(need))
     if not guids:
-        log("WARN AlwaysIncludedShaders: 未找到目标 shader guid")
+        log("WARN AlwaysIncludedShaders: target shader guids not found")
         return
     p = os.path.join(ROOT, "ProjectSettings", "GraphicsSettings.asset")
     t = read(p)
     m = re.search(r"(  m_AlwaysIncludedShaders:\n)((?:  - .*\n)*)", t)
     if not m:
-        log("WARN GraphicsSettings 无 m_AlwaysIncludedShaders 块")
+        log("WARN GraphicsSettings has no m_AlwaysIncludedShaders block")
         return
     block = m.group(2)
     added = 0
@@ -591,7 +596,7 @@ def always_include():
         added += 1
     t = t[: m.start(2)] + block + t[m.end(2):]
     write(p, t)
-    log("AlwaysIncludedShaders 追加 %d 个" % added)
+    log("AlwaysIncludedShaders appended %d" % added)
 
 
 # --------------------------------------------------------------------------
@@ -629,7 +634,7 @@ def material_fix():
             t = t.replace("    m_Colors:\n", "    m_Floats:\n      _HasGraphTex: 1\n    m_Colors:\n", 1)
         write(mat, t)
         n += 1
-    log("材质接 _GraphTex: %d 个" % n)
+    log("materials wired to _GraphTex: %d" % n)
 
 
 # --------------------------------------------------------------------------
@@ -639,7 +644,7 @@ def keep_features_enabled():
     """全屏合成 pass 已改成直通 shader，保留 RendererFeature 开启，避免整屏被空壳 shader 刷黑。"""
     p = os.path.join(ROOT, "Assets", "MonoBehaviour", "Renderer2D.asset")
     if not os.path.exists(p):
-        log("WARN 未找到 Renderer2D.asset")
+        log("WARN Renderer2D.asset not found")
         return
     t = read(p)
     m = re.search(r"  m_RendererFeatures:\n((?:  - .*\n)*)", t)
@@ -652,7 +657,7 @@ def keep_features_enabled():
             if os.path.exists(f + ".meta") and g in read(f + ".meta"):
                 names.append(os.path.basename(f))
                 break
-    log("Renderer2D 全屏 pass(已改直通, 保持开启): %s" % (names or "无"))
+    log("Renderer2D fullscreen passes (blit, kept enabled): %s" % (names or "无"))
 
 
 def install_cursor_texture():
@@ -660,7 +665,7 @@ def install_cursor_texture():
     src_png = os.path.join(ROOT, "Assets", "Texture2D", "cursor.png")
     src_meta = src_png + ".meta"
     if not os.path.exists(src_png):
-        log("WARN 未找到 cursor.png，跳过自绘光标贴图")
+        log("WARN cursor.png not found, skip cursor texture")
         return
     dst_png = os.path.join(ROOT, "Assets", "Resources", "ci_cursor.png")
     dst_meta = dst_png + ".meta"
@@ -675,7 +680,7 @@ def install_cursor_texture():
     meta = re.sub(r"spriteMode: \d+", "spriteMode: 0", meta)
     meta = re.sub(r"isReadable: \d+", "isReadable: 1", meta)
     write(dst_meta, meta)
-    log("自绘光标贴图已就位: Assets/Resources/ci_cursor.png")
+    log("cursor texture installed: Assets/Resources/ci_cursor.png")
 
 
 def main():
@@ -688,7 +693,7 @@ def main():
     keep_features_enabled()
     install_cursor_texture()
     always_include()
-    print("\n===== fix_render 汇总 =====")
+    print("\n===== fix_render summary =====")
     for line in LOG:
         print(" - " + line)
     return 0
