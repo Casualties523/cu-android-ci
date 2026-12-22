@@ -229,6 +229,7 @@ jobs:
           Set-Content -Path ExportedProject\ProjectSettings\ProjectVersion.txt -Value "m_EditorVersion: 2022.3.62f3"
           New-Item -ItemType Directory -Force -Path ExportedProject\Assets\Editor | Out-Null
           Copy-Item ci\AndroidBuilder.cs ExportedProject\Assets\Editor\ -Force
+          Copy-Item ci\CiDiag.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CiDiag.cs -Force
           "assets=$( (Get-ChildItem ExportedProject\Assets -Recurse -File).Count )"
 
       - name: 应用脚本编译修正
