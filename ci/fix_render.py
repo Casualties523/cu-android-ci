@@ -710,6 +710,30 @@ def always_include():
 
 
 # --------------------------------------------------------------------------
+# 6 横屏：ProjectSettings 锁 LandscapeLeft，禁竖屏自动旋转
+# --------------------------------------------------------------------------
+def orientation_fix():
+    p = os.path.join(ROOT, "ProjectSettings", "ProjectSettings.asset")
+    if not os.path.exists(p):
+        log("WARN ProjectSettings.asset not found")
+        return
+    t = read(p)
+    repl = [
+        (r"defaultScreenOrientation: \d+", "defaultScreenOrientation: 1"),
+        (r"allowedAutorotateToPortrait: \d+", "allowedAutorotateToPortrait: 0"),
+        (r"allowedAutorotateToPortraitUpsideDown: \d+", "allowedAutorotateToPortraitUpsideDown: 0"),
+    ]
+    changed = 0
+    for pat, sub in repl:
+        new, n = re.subn(pat, sub, t)
+        if n:
+            t = new
+            changed += n
+    write(p, t)
+    log("orientation locked LandscapeLeft (fields changed: %d)" % changed)
+
+
+# --------------------------------------------------------------------------
 # 4 材质：把 Shader Graph 的第一张贴图接到 _GraphTex
 # --------------------------------------------------------------------------
 def material_fix():
@@ -804,6 +828,7 @@ def main():
     keep_features_enabled()
     install_cursor_texture()
     always_include()
+    orientation_fix()
     print("\n===== fix_render summary =====")
     for line in LOG:
         print(" - " + line)

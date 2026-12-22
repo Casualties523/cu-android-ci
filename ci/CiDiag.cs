@@ -27,15 +27,27 @@ public class CiDiag : MonoBehaviour
         // 兜底：强制横屏 + 全屏，避免被反导出工程里的默认朝向带成竖屏。
         Screen.orientation = ScreenOrientation.LandscapeLeft;
         Screen.fullScreen = true;
+        ForceLandscapeResolution();
 
         GameObject go = new GameObject("CiDiag");
         Object.DontDestroyOnLoad(go);
         inst = go.AddComponent<CiDiag>();
     }
 
+    // 引擎若仍给出竖屏缓冲（宽 < 高），把当前尺寸横过来，
+    // 否则 UI 按 Screen.height/1080 计算会被整体放大。
+    private static void ForceLandscapeResolution()
+    {
+        if (Screen.width < Screen.height)
+        {
+            Screen.SetResolution(Screen.height, Screen.width, FullScreenMode.FullScreenWindow);
+        }
+    }
+
     private void Awake()
     {
         Application.logMessageReceived += OnLog;
+        ForceLandscapeResolution();
     }
 
     private void OnDestroy()
