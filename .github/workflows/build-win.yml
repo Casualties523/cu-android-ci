@@ -253,6 +253,17 @@ jobs:
           python ci\fix_mods.py ExportedProject
           if (Test-Path ExportedProject\Assets\Resources\Mods\index.txt) { Get-Content ExportedProject\Assets\Resources\Mods\index.txt }
 
+      - name: 固化 APK 签名密钥
+        run: |
+          # 每次 runner 都是新机器，Unity 会自动生成一份随机 debug.keystore，
+          # 导致每个包的签名不同 —— 手机上覆盖安装会被拒、旧版本被卸掉。
+          # 这里把仓库里固定的 debug.keystore 放到 Unity 默认读取的位置。
+          $dir = Join-Path $env:USERPROFILE ".android"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item ci\debug.keystore "$dir\debug.keystore" -Force
+          $sha = (Get-FileHash "$dir\debug.keystore" -Algorithm SHA256).Hash.Substring(0,16)
+          Write-Host "debug.keystore installed sha256=$sha"
+
       - name: 接通模组预制体路由（CuRes）
         run: |
           python ci\fix_resload.py ExportedProject
