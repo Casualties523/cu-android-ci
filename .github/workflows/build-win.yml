@@ -248,6 +248,12 @@ jobs:
           python ci\fix_render.py ExportedProject
           "dummy_left=$((Select-String -Path ExportedProject\Assets\Shader\*.shader -Pattern 'DummyShaderTextExporter' -List | Measure-Object).Count)"
 
+      - name: 修复语言包
+        run: python ci\fix_lang.py ExportedProject
+
+      - name: 补运行时判空
+        run: python ci\fix_guards.py ExportedProject
+
       - name: 装入签名模组（mods 目录）
         run: |
           python ci\fix_mods.py ExportedProject
@@ -341,6 +347,8 @@ jobs:
             **/*.apk
             build.log
           if-no-files-found: warn
+          # 一个包 384MB，免费额只有 500MB：只留 1 天，否则很快耗尽导致后续构建直接起不来
+          retention-days: 1
 
       - uses: actions/upload-artifact@v4
         if: always()
