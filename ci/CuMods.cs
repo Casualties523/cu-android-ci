@@ -338,6 +338,19 @@ public static class CuMods
         }
     }
 
+    public static ModRecord Find(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        for (int i = 0; i < All.Count; i++) if (All[i].id == id) return All[i];
+        return null;
+    }
+
+    public static JObject JsonOf(string id)
+    {
+        ModRecord rec = Find(id);
+        return rec == null ? null : ReadJson(rec);
+    }
+
     private static JObject ReadJson(ModRecord rec)
     {
         byte[] raw = ReadRaw(rec);

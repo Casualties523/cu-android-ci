@@ -234,6 +234,7 @@ jobs:
           Copy-Item ci\CuMods.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuMods.cs -Force
           Copy-Item ci\CuModCrypto.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModCrypto.cs -Force
           Copy-Item ci\CuModsPanel.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModsPanel.cs -Force
+          Copy-Item ci\CuModAssets.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModAssets.cs -Force
           "assets=$( (Get-ChildItem ExportedProject\Assets -Recurse -File).Count )"
 
       - name: 应用脚本编译修正
@@ -252,17 +253,45 @@ jobs:
           if (Test-Path ExportedProject\Assets\Resources\Mods\index.txt) { Get-Content ExportedProject\Assets\Resources\Mods\index.txt }
 
       - name: 构建 APK
-        timeout-minutes: 60
+        timeout-minutes: 180
+        shell: pwsh
         run: |
           $u = 'C:\Unity\2022.3.62f3\Editor\Unity.exe'
           if (-not (Test-Path $u)) { throw "Unity.exe missing: $u" }
           $proj = (Resolve-Path ExportedProject).Path
           $log = (Join-Path (Get-Location) 'build.log')
+          if (Test-Path $log) { Remove-Item $log -Force }
           $argv = @('-batchmode','-nographics','-accept-apiupdate','-logFile',$log,
                     '-projectPath',$proj,'-buildTarget','Android',
                     '-executeMethod','AndroidBuilder.Build','-quit')
           Write-Host "argv=$($argv -join ' ')"
-          $p = Start-Process -FilePath $u -ArgumentList $argv -Wait -PassThru -NoNewWindow
+          $t0 = Get-Date
+          $p = Start-Process -FilePath $u -ArgumentList $argv -PassThru -NoNewWindow
+          $pos = 0
+          $tick = $t0
+          while (-not $p.HasExited) {
+            Start-Sleep -Seconds 15
+            if (Test-Path $log) {
+              try {
+                $fs = [System.IO.File]::Open($log, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                [void]$fs.Seek($pos, [System.IO.SeekOrigin]::Begin)
+                $sr = New-Object System.IO.StreamReader($fs)
+                $chunk = $sr.ReadToEnd()
+                $pos = $fs.Position
+                $sr.Dispose()
+                $fs.Dispose()
+                if ($chunk -and $chunk.Trim().Length -gt 0) {
+                  ($chunk.TrimEnd() -split "`r?`n") | Select-Object -Last 25 | ForEach-Object { Write-Host "U| $_" }
+                }
+              } catch { Write-Host "TAIL_ERR $($_.Exception.Message)" }
+            }
+            if (((Get-Date) - $tick).TotalMinutes -gt 3) {
+              $lb = 0
+              if (Test-Path $log) { $lb = (Get-Item $log).Length }
+              Write-Host ("still running elapsed={0:N0}min logbytes={1}" -f ((Get-Date) - $t0).TotalMinutes, $lb)
+              $tick = Get-Date
+            }
+          }
           Write-Host "exit=$($p.ExitCode)"
           if (Test-Path $log) {
             Write-Host "=== log bytes=$((Get-Item $log).Length) ==="
