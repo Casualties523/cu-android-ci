@@ -236,6 +236,11 @@ jobs:
           python ci\fix_scripts.py ExportedProject\Assets\Scripts\Assembly-CSharp
           Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Body.cs -Pattern 'CollisionDetectionMode2D.Discrete' | Measure-Object | ForEach-Object { Write-Host "discrete_hits=$($_.Count)" }
 
+      - name: 修复渲染资产（TMP 图集 / 占位 shader / 材质贴图）
+        run: |
+          python ci\fix_render.py ExportedProject
+          "dummy_left=$((Select-String -Path ExportedProject\Assets\Shader\*.shader -Pattern 'DummyShaderTextExporter' -List | Measure-Object).Count)"
+
       - name: 构建 APK
         run: |
           $u = 'C:\Unity\2022.3.62f3\Editor\Unity.exe'

@@ -1,0 +1,674 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+fix_render.py — 在 Unity 打开工程之前修复 AssetRipper 反导出残留的渲染问题。
+
+处理四件事：
+ 1) TMP 字体资产 m_AtlasTextures 引用丢失（unifont 指向不存在的 guid）→ 按纹理名前缀重建列表
+ 2) 字体图集纹理 isReadable=0 / 压缩 → 动态字体会在运行时抛 MissingReference，改成可读+不压缩
+ 3) 全部 DummyShaderTextExporter 占位 shader 换成可用实现（TMP SDF 文字 / 精灵 / Blit / 灯光 / 报错色）
+ 4) Shader Graph 材质把首个已绑定贴图接到 _GraphTex，让精灵 shader 至少能出图
+ 5) 关掉 Renderer2D 上的 4 个自定义全屏 RendererFeature（它们的 shader 是空壳，会把整屏刷黑）
+
+用法: python fix_render.py <ExportedProject 路径>
+"""
+import os
+import re
+import sys
+import glob
+
+ROOT = sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"
+ROOT = os.path.abspath(ROOT)
+
+LOG = []
+
+
+def log(msg):
+    LOG.append(msg)
+    print("[fix_render] " + msg)
+
+
+def read(p):
+    with open(p, "r", encoding="utf-8", errors="ignore") as f:
+        return f.read()
+
+
+def write(p, s):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write(s)
+
+
+# --------------------------------------------------------------------------
+# shader 模板
+# --------------------------------------------------------------------------
+SH_SPRITE = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _GraphTex ("Graph Texture", 2D) = "white" {}
+        _HasGraphTex ("Has Graph Texture", Float) = 0
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+        _Flip ("Flip", Vector) = (1,1,1,1)
+        _BaseColor ("Base Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t
+            {
+                float4 vertex : POSITION;
+                float4 color  : COLOR;
+                float2 uv     : TEXCOORD0;
+            };
+
+            struct v2f
+            {
+                float4 pos   : SV_POSITION;
+                fixed4 color : COLOR;
+                float2 uv    : TEXCOORD0;
+            };
+
+            sampler2D _MainTex;
+            sampler2D _GraphTex;
+            float _HasGraphTex;
+            fixed4 _Color;
+            fixed4 _RendererColor;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color * _RendererColor;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                fixed4 c = (_HasGraphTex > 0.5) ? tex2D(_GraphTex, i.uv) : tex2D(_MainTex, i.uv);
+                c *= i.color;
+                return c;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
+SH_SDF = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        _MainTex ("Font Atlas", 2D) = "white" {}
+        _FaceColor ("Face Color", Color) = (1,1,1,1)
+        _FaceDilate ("Face Dilate", Range(-1,1)) = 0
+        _OutlineColor ("Outline Color", Color) = (0,0,0,1)
+        _OutlineWidth ("Outline Thickness", Range(0,1)) = 0
+        _OutlineSoftness ("Outline Softness", Range(0,1)) = 0
+        _GradientScale ("Gradient Scale", Float) = 5
+        _TextureWidth ("Texture Width", Float) = 512
+        _TextureHeight ("Texture Height", Float) = 512
+        _ScaleX ("Scale X", Float) = 1
+        _ScaleY ("Scale Y", Float) = 1
+        _Sharpness ("Sharpness", Range(-1,1)) = 0
+        _PerspectiveFilter ("Perspective Filter", Range(0,1)) = 0.875
+        _ClipRect ("Clip Rect", Vector) = (-32767,-32767,32767,32767)
+        _MaskSoftnessX ("Mask Softness X", Float) = 0
+        _MaskSoftnessY ("Mask Softness Y", Float) = 0
+        _StencilComp ("Stencil Comparison", Float) = 8
+        _Stencil ("Stencil ID", Float) = 0
+        _StencilOp ("Stencil Operation", Float) = 0
+        _StencilWriteMask ("Stencil Write Mask", Float) = 255
+        _StencilReadMask ("Stencil Read Mask", Float) = 255
+        _ColorMask ("Color Mask", Float) = 15
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        ZTest LEqual
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t
+            {
+                float4 vertex : POSITION;
+                float4 color  : COLOR;
+                float2 uv     : TEXCOORD0;
+            };
+
+            struct v2f
+            {
+                float4 pos   : SV_POSITION;
+                fixed4 color : COLOR;
+                float2 uv    : TEXCOORD0;
+            };
+
+            sampler2D _MainTex;
+            fixed4 _FaceColor;
+            fixed4 _OutlineColor;
+            float _OutlineWidth;
+            float _OutlineSoftness;
+            float _ClipRect0;
+            float4 _ClipRect;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float d = tex2D(_MainTex, i.uv).a;
+                float w = max(fwidth(d), 1e-5);
+                float a = saturate((d - 0.5) / w * 0.5 + 0.5);
+                fixed4 col = _FaceColor * i.color;
+                if (_OutlineWidth > 0.001)
+                {
+                    float aw = max(fwidth(d), 1e-5);
+                    float oa = saturate((d - 0.5 + _OutlineWidth * 0.5) / aw * 0.5 + 0.5);
+                    col = lerp(_OutlineColor * fixed4(i.color.rgb, 1), col, a);
+                    a = lerp(oa, a, a);
+                    a = max(a, oa * _OutlineColor.a);
+                }
+                col.a *= a;
+                clip(col.a - 0.003);
+                return col;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
+SH_BITMAP = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        _MainTex ("Font Atlas", 2D) = "white" {}
+        _FaceColor ("Face Color", Color) = (1,1,1,1)
+        _Color ("Color", Color) = (1,1,1,1)
+        _ClipRect ("Clip Rect", Vector) = (-32767,-32767,32767,32767)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        ZTest LEqual
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
+
+            sampler2D _MainTex;
+            fixed4 _FaceColor;
+            fixed4 _Color;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                fixed4 c = tex2D(_MainTex, i.uv);
+                fixed4 col = _FaceColor * _Color * i.color;
+                col.a *= c.a;
+                clip(col.a - 0.003);
+                return col;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
+_BLIT_PASS = r'''        Pass
+        {
+            Name "%(PASS)s"
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.5
+            #include "UnityCG.cginc"
+
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
+
+            sampler2D _BlitTexture;
+            float4 _BlitScaleBias;
+
+            v2f vert (uint vid : SV_VertexID)
+            {
+                v2f o;
+                float2 p = float2((vid << 1) & 2, vid & 2);
+                o.pos = float4(p * 2 - 1, 0, 1);
+                o.uv = p * _BlitScaleBias.xy + _BlitScaleBias.zw;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                return tex2D(_BlitTexture, i.uv);
+            }
+            ENDCG
+        }
+'''
+
+SH_BLIT = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        _BlitTexture ("Source", 2D) = "white" {}
+        _BlitScaleBias ("Scale Bias", Vector) = (1,1,0,0)
+        _MainTex ("Source", 2D) = "white" {}
+    }
+    SubShader
+    {
+        Tags { "RenderPipeline"="UniversalPipeline" }
+        Cull Off
+        ZWrite Off
+        ZTest Always
+%(PASSES)s    }
+    Fallback Off
+}
+'''
+
+SH_WHITE = r'''Shader "%(NAME)s"
+{
+    Properties { _MainTex ("Tex", 2D) = "white" {} }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "RenderType"="Transparent" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        ZTest Always
+        Blend One Zero
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+            struct appdata_t { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; };
+            v2f vert (appdata_t v) { v2f o; o.pos = UnityObjectToClipPos(v.vertex); return o; }
+            fixed4 frag (v2f i) : SV_Target { return fixed4(1,1,1,1); }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
+SH_ERROR = r'''Shader "%(NAME)s"
+{
+    Properties { _MainTex ("Tex", 2D) = "white" {} }
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" }
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+            struct appdata_t { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; };
+            v2f vert (appdata_t v) { v2f o; o.pos = UnityObjectToClipPos(v.vertex); return o; }
+            fixed4 frag (v2f i) : SV_Target { return fixed4(1,0,1,1); }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
+
+def pick_template(name):
+    n = name.lower()
+    if "textmeshpro" in n:
+        if "bitmap" in n or "sprite" in n:
+            return "bitmap", SH_BITMAP
+        return "sdf", SH_SDF
+    if "fallbackerror" in n:
+        return "error", SH_ERROR
+    if "light2d" in n or "shadow" in n:
+        return "white", SH_WHITE
+    # Hidden/ 前缀基本都是 URP 内部全屏 blit / 后处理 pass，统一按拷贝 pass 处理
+    if name.startswith("Hidden/"):
+        return "blit", SH_BLIT
+    if "blit" in n or "sampling" in n:
+        return "blit", SH_BLIT
+    return "sprite", SH_SPRITE
+
+
+# --------------------------------------------------------------------------
+# 1+2 TMP 字体
+# --------------------------------------------------------------------------
+def tmp_font_fix():
+    tex_guid = {}       # guid -> (basename, path)
+    tex_by_name = {}    # basename(no ext) -> guid
+    for meta in glob.glob(os.path.join(ROOT, "Assets", "Texture2D", "*.png.meta")):
+        t = read(meta)
+        m = re.search(r"guid: ([0-9a-f]{32})", t)
+        if not m:
+            continue
+        base = os.path.basename(meta)[: -len(".png.meta")]
+        tex_guid[m.group(1)] = base
+        tex_by_name[base.lower()] = m.group(1)
+
+    def sort_key(name):
+        m = re.search(r"(\d+)$", name)
+        return int(m.group(1)) if m else 0
+
+    fixed_fonts = []
+    for f in glob.glob(os.path.join(ROOT, "Assets", "MonoBehaviour", "*.asset")):
+        t = read(f)
+        if "m_AtlasTextures" not in t:
+            continue
+        mm = re.search(r"(  m_AtlasTextures:\n)((?:  - .*\n)*)", t)
+        if not mm:
+            continue
+        block = mm.group(2)
+        guids = re.findall(r"guid: ([0-9a-f]{32})", block)
+        missing = [g for g in guids if g not in tex_guid]
+        if not missing:
+            continue
+        fname = os.path.basename(f)[: -len(".asset")]
+        stem = re.split(r"[ _-]", fname)[0].lower()
+        cands = [
+            (n, g)
+            for n, g in tex_by_name.items()
+            if n.startswith(stem) and "atlas" in n
+        ]
+        if not cands:
+            log("WARN 字体 %s 图集缺失且找不到候选纹理: %s" % (fname, missing))
+            continue
+        # 去重（同一 name 只在 dict 里一份），按尾部编号排序
+        cands = sorted(set(cands), key=lambda x: (sort_key(x[0]), x[0]))
+        new_block = "".join(
+            "  - {fileID: 2800000, guid: %s, type: 3}\n" % g for _, g in cands
+        )
+        t = t[: mm.start(2)] + new_block + t[mm.end(2):]
+        write(f, t)
+        fixed_fonts.append((fname, len(cands), guids[0][:8] if guids else "-"))
+    log("TMP 字体图集重建: %s" % (fixed_fonts or "无需修复"))
+
+    # 图集纹理改可读 + 不压缩（动态字体运行时需要读像素）
+    touched = 0
+    for meta in glob.glob(os.path.join(ROOT, "Assets", "Texture2D", "*.png.meta")):
+        base = os.path.basename(meta).lower()
+        if "atlas" not in base:
+            continue
+        t = read(meta)
+        if "isReadable: 1" in t and "textureCompression: 0" in t:
+            continue
+        t = re.sub(r"isReadable: \d+", "isReadable: 1", t)
+        t = re.sub(r"textureCompression: \d+", "textureCompression: 0", t)
+        t = re.sub(r"maxTextureSize: (\d+)", lambda m: "maxTextureSize: %d" % max(2048, int(m.group(1))), t)
+        t = re.sub(r"alphaIsTransparency: \d+", "alphaIsTransparency: 1", t)
+        write(meta, t)
+        touched += 1
+    log("图集纹理设为可读/不压缩: %d 个" % touched)
+
+
+# --------------------------------------------------------------------------
+# 3 shader 替换
+# --------------------------------------------------------------------------
+def feature_pass_shader_names():
+    """找出被 FullScreenPassRendererFeature 当 passMaterial 用的 shader 名。
+
+    这些是全屏合成 pass（主画面 MainPassScreen / 伤害 / 昏迷 / 色差），
+    必须做成“拷贝输入”的直通 blit，否则会把整屏刷成黑色。
+    """
+    mat_guid_to_file = {}
+    for m in glob.glob(os.path.join(ROOT, "Assets", "Material", "*.mat")):
+        if os.path.exists(m + ".meta"):
+            g = re.search(r"guid: ([0-9a-f]{32})", read(m + ".meta"))
+            if g:
+                mat_guid_to_file[g.group(1)] = m
+    shader_guid_to_name = {}
+    for s in glob.glob(os.path.join(ROOT, "Assets", "Shader", "*.shader")):
+        mm = re.search(r'Shader\s+"([^"]+)"', read(s))
+        if not mm or not os.path.exists(s + ".meta"):
+            continue
+        g = re.search(r"guid: ([0-9a-f]{32})", read(s + ".meta"))
+        if g:
+            shader_guid_to_name[g.group(1)] = mm.group(1)
+
+    names = set()
+    for a in glob.glob(os.path.join(ROOT, "Assets", "MonoBehaviour", "*.asset")):
+        t = read(a)
+        if "passMaterial:" not in t or "injectionPoint:" not in t:
+            continue
+        g = re.search(r"passMaterial: \{fileID: \d+, guid: ([0-9a-f]{32})", t)
+        if not g:
+            continue
+        mf = mat_guid_to_file.get(g.group(1))
+        if not mf:
+            continue
+        sg = re.search(r"m_Shader: \{fileID: \d+, guid: ([0-9a-f]{32})", read(mf))
+        if not sg:
+            continue
+        nm = shader_guid_to_name.get(sg.group(1))
+        if nm:
+            names.add(nm)
+    return names
+
+
+def shader_fix():
+    forced_blit = feature_pass_shader_names()
+    log("全屏合成 pass 对应 shader(强制直通): %s" % (sorted(forced_blit) or "无"))
+    replaced = {}
+    for f in glob.glob(os.path.join(ROOT, "Assets", "Shader", "*.shader")):
+        t = read(f)
+        m = re.search(r'Shader\s+"([^"]+)"', t)
+        if not m:
+            continue
+        name = m.group(1)
+        is_dummy = "DummyShaderTextExporter" in t
+        if not is_dummy:
+            replaced.setdefault("keep", []).append(name)
+            continue
+        if name in forced_blit and "textmeshpro" not in name.lower():
+            kind, tpl = "blit", SH_BLIT
+        else:
+            kind, tpl = pick_template(name)
+        if kind == "blit":
+            passes = "".join(
+                _BLIT_PASS % {"PASS": "Blit%d" % i} for i in range(4)
+            )
+            content = SH_BLIT % {"NAME": name, "PASSES": passes}
+        else:
+            content = tpl % {"NAME": name}
+        write(f, content)
+        replaced.setdefault(kind, []).append(name)
+    for k, v in replaced.items():
+        if k == "keep":
+            log("保留真实 shader: %d 个" % len(v))
+            continue
+        log("替换占位 shader[%s]: %d 个 -> %s" % (k, len(v), ", ".join(sorted(v)[:8]) + (" ..." if len(v) > 8 else "")))
+
+
+def shader_guids(names):
+    out = {}
+    for f in glob.glob(os.path.join(ROOT, "Assets", "Shader", "*.shader")):
+        t = read(f)
+        m = re.search(r'Shader\s+"([^"]+)"', t)
+        if not m:
+            continue
+        if m.group(1) not in names:
+            continue
+        mt = f + ".meta"
+        if os.path.exists(mt):
+            g = re.search(r"guid: ([0-9a-f]{32})", read(mt))
+            if g:
+                out[m.group(1)] = g.group(1)
+    return out
+
+
+def always_include():
+    """把运行时 Shader.Find 的 shader 塞进 AlwaysIncludedShaders。"""
+    need = [
+        "TextMeshPro/Distance Field",
+        "TextMeshPro/Mobile/Distance Field",
+        "TextMeshPro/Bitmap",
+        "TextMeshPro/Sprite",
+        "Universal Render Pipeline/2D/Sprite-Lit-Default",
+        "Universal Render Pipeline/2D/Sprite-Unlit-Default",
+        "Universal Render Pipeline/Unlit",
+        "Universal Render Pipeline/Particles/Unlit",
+        "Hidden/Universal/CoreBlit",
+        "Hidden/Universal/CoreBlitColorAndDepth",
+        "Hidden/Universal/BlitHDROverlay",
+        "Hidden/Light2D-Shape",
+        "Hidden/Light2D-Point",
+        "Hidden/Universal Render Pipeline/FallbackError",
+    ]
+    guids = shader_guids(set(need))
+    if not guids:
+        log("WARN AlwaysIncludedShaders: 未找到目标 shader guid")
+        return
+    p = os.path.join(ROOT, "ProjectSettings", "GraphicsSettings.asset")
+    t = read(p)
+    m = re.search(r"(  m_AlwaysIncludedShaders:\n)((?:  - .*\n)*)", t)
+    if not m:
+        log("WARN GraphicsSettings 无 m_AlwaysIncludedShaders 块")
+        return
+    block = m.group(2)
+    added = 0
+    for name, g in guids.items():
+        line = "  - {fileID: 4800000, guid: %s, type: 3}\n" % g
+        if g in block:
+            continue
+        block += line
+        added += 1
+    t = t[: m.start(2)] + block + t[m.end(2):]
+    write(p, t)
+    log("AlwaysIncludedShaders 追加 %d 个" % added)
+
+
+# --------------------------------------------------------------------------
+# 4 材质：把 Shader Graph 的第一张贴图接到 _GraphTex
+# --------------------------------------------------------------------------
+def material_fix():
+    n = 0
+    for mat in glob.glob(os.path.join(ROOT, "Assets", "Material", "*.mat")):
+        t = read(mat)
+        if "_HasGraphTex" in t:
+            continue
+        if "m_TexEnvs:" not in t:
+            continue
+        if re.search(r"_MainTex:\n\s+m_Texture: \{fileID: 2800000", t):
+            continue  # 已有可用主贴图
+        # 跳过 TMP 材质（它们由 TMP 自己绑定图集）
+        if "m_ClipRect" in t and "_FaceColor" in t:
+            continue
+        texs = re.findall(
+            r"      (\w+):\n        m_Texture: \{fileID: 2800000, guid: ([0-9a-f]{32}), type: 3\}", t
+        )
+        if not texs:
+            continue
+        prop, guid = texs[0]
+        ins = (
+            "      _GraphTex:\n"
+            "        m_Texture: {fileID: 2800000, guid: %s, type: 3}\n"
+            "        m_Scale: {x: 1, y: 1}\n"
+            "        m_Offset: {x: 0, y: 0}\n" % guid
+        )
+        t = t.replace("    m_TexEnvs:\n", "    m_TexEnvs:\n" + ins, 1)
+        if "    m_Floats:" in t:
+            t = t.replace("    m_Floats:\n", "    m_Floats:\n      _HasGraphTex: 1\n", 1)
+        else:
+            t = t.replace("    m_Colors:\n", "    m_Floats:\n      _HasGraphTex: 1\n    m_Colors:\n", 1)
+        write(mat, t)
+        n += 1
+    log("材质接 _GraphTex: %d 个" % n)
+
+
+# --------------------------------------------------------------------------
+# 5 关掉自定义全屏 RendererFeature
+# --------------------------------------------------------------------------
+def keep_features_enabled():
+    """全屏合成 pass 已改成直通 shader，保留 RendererFeature 开启，避免整屏被空壳 shader 刷黑。"""
+    p = os.path.join(ROOT, "Assets", "MonoBehaviour", "Renderer2D.asset")
+    if not os.path.exists(p):
+        log("WARN 未找到 Renderer2D.asset")
+        return
+    t = read(p)
+    m = re.search(r"  m_RendererFeatures:\n((?:  - .*\n)*)", t)
+    if not m:
+        return
+    guids = re.findall(r"guid: ([0-9a-f]{32})", m.group(1))
+    names = []
+    for g in guids:
+        for f in glob.glob(os.path.join(ROOT, "Assets", "MonoBehaviour", "*.asset")):
+            if os.path.exists(f + ".meta") and g in read(f + ".meta"):
+                names.append(os.path.basename(f))
+                break
+    log("Renderer2D 全屏 pass(已改直通, 保持开启): %s" % (names or "无"))
+
+
+def main():
+    if not os.path.isdir(ROOT):
+        print("project dir not found: " + ROOT)
+        return 1
+    tmp_font_fix()
+    shader_fix()
+    material_fix()
+    keep_features_enabled()
+    always_include()
+    print("\n===== fix_render 汇总 =====")
+    for line in LOG:
+        print(" - " + line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
