@@ -113,6 +113,8 @@ public static class AndroidBuilder
 
         // 横屏：显式锁 LandscapeLeft，避免 AutoRotation 在系统旋转锁闭时被当成竖屏，
         // Unity 读到 1080x2340 竖屏分辨率，UI 按 Screen.height/1080 被整体放大。
+        // useOSAutoRotation=1 时 Unity 会无视默认朝向，清单写 unspecified(0)，必须先关。
+        PlayerSettings.useOSAutoRotation = false;
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
         PlayerSettings.allowedAutorotateToLandscapeLeft = true;
         PlayerSettings.allowedAutorotateToLandscapeRight = true;

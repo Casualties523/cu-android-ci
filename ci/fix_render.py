@@ -722,6 +722,11 @@ def orientation_fix():
         (r"defaultScreenOrientation: \d+", "defaultScreenOrientation: 1"),
         (r"allowedAutorotateToPortrait: \d+", "allowedAutorotateToPortrait: 0"),
         (r"allowedAutorotateToPortraitUpsideDown: \d+", "allowedAutorotateToPortraitUpsideDown: 0"),
+        (r"allowedAutorotateToLandscapeLeft: \d+", "allowedAutorotateToLandscapeLeft: 1"),
+        (r"allowedAutorotateToLandscapeRight: \d+", "allowedAutorotateToLandscapeRight: 1"),
+        # useOSAutoRotation=1 时 Unity 会无视 defaultInterfaceOrientation，
+        # 在清单里写 screenOrientation=0(unspecified)，必须关掉。
+        (r"useOSAutorotation: \d+", "useOSAutorotation: 0"),
     ]
     changed = 0
     for pat, sub in repl:
@@ -731,6 +736,84 @@ def orientation_fix():
             changed += n
     write(p, t)
     log("orientation locked LandscapeLeft (fields changed: %d)" % changed)
+
+
+# --------------------------------------------------------------------------
+# 6b 悬空图集/纹理引用修复：AssetRipper 漏导部分图集，材质 _MainTex 与字体
+# m_AtlasTextures 指向不存在的 guid，运行时 TMP 在 GetFallbackMaterial 取
+# tex.GetInstanceID() 时空引用（1037 条 NRE）。统一回指一张现存图集。
+# --------------------------------------------------------------------------
+def repair_missing_atlas_refs():
+    existing = set()
+    for meta in glob.glob(os.path.join(ROOT, "Assets", "**", "*.meta"), recursive=True):
+        mt = read(meta)
+        m = re.search(r"guid: ([0-9a-f]{32})", mt)
+        if m:
+            existing.add(m.group(1))
+
+    # 已知可用的 LiberationSans SDF 图集，作为兜底图集。
+    fallback = "5ff7ea0cd83f98644951e560ef6b9215"
+    if fallback not in existing:
+        pngs = [
+            re.search(r"guid: ([0-9a-f]{32})", read(m)).group(1)
+            for m in glob.glob(os.path.join(ROOT, "Assets", "**", "*.png.meta"), recursive=True)
+            if re.search(r"guid: ([0-9a-f]{32})", read(m))
+        ]
+        fallback = pngs[0] if pngs else None
+    if not fallback:
+        log("WARN repair atlas: no usable fallback atlas texture")
+        return
+
+    tex_ref = re.compile(
+        r"(m_Texture: \{fileID: \d+, guid: )([0-9a-f]{32})(, type: \d+\})"
+    )
+    # 只回指纹理槽（fileID 2800000）；fallback 字体等其它引用 fileID 不同，不动。
+    atlas_ref = re.compile(
+        r"(- \{fileID: 2800000, guid: )([0-9a-f]{32})(, type: \d+\})"
+    )
+    fixed = []
+    for f in glob.glob(os.path.join(ROOT, "Assets", "**", "*.asset"), recursive=True) + \
+             glob.glob(os.path.join(ROOT, "Assets", "**", "*.mat"), recursive=True):
+        t = read(f)
+        if "guid:" not in t:
+            continue
+        orig = t
+        missing = set(g for g in re.findall(r"guid: ([0-9a-f]{32})", t) if g not in existing)
+        if not missing:
+            continue
+
+        def repl_tex(m):
+            return m.group(1) + fallback + m.group(3)
+
+        t = tex_ref.sub(repl_tex, t)
+        t = atlas_ref.sub(repl_tex, t)
+        if t != orig:
+            write(f, t)
+            fixed.append((os.path.relpath(f, ROOT), sorted(g[:8] for g in missing)))
+    log("missing atlas/tex refs repointed: %d file(s) -> %s" % (len(fixed), fallback[:8]))
+    for rel, ms in fixed:
+        log("  - %s (%s)" % (rel, ", ".join(ms)))
+
+
+# --------------------------------------------------------------------------
+# 6c 插件清单：强制 launcher activity 横屏（PlayerSettings 未落到清单时的兜底）
+# --------------------------------------------------------------------------
+def install_android_manifest():
+    d = os.path.join(ROOT, "Assets", "Plugins", "Android")
+    os.makedirs(d, exist_ok=True)
+    manifest = os.path.join(d, "AndroidManifest.xml")
+    content = """<?xml version=\"1.0\" encoding=\"utf-8\"?>
+<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">
+  <application>
+    <activity
+      android:name=\"com.unity3d.player.UnityPlayerActivity\"
+      android:screenOrientation=\"landscape\"
+      android:configChanges=\"orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|density|uiMode\" />
+  </application>
+</manifest>
+"""
+    write(manifest, content)
+    log("plugin AndroidManifest installed (launcher locked landscape)")
 
 
 # --------------------------------------------------------------------------
@@ -829,6 +912,8 @@ def main():
     install_cursor_texture()
     always_include()
     orientation_fix()
+    repair_missing_atlas_refs()
+    install_android_manifest()
     print("\n===== fix_render summary =====")
     for line in LOG:
         print(" - " + line)
