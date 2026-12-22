@@ -80,36 +80,26 @@ jobs:
           }
           Write-Host ("jdk ok=" + (Test-Path "$jdk\bin\java.exe"))
 
-          if (-not (Test-Path "$sdk\build-tools\33.0.2\aapt2.exe") -or -not (Test-Path "$sdk\platforms\android-33\android.jar") -or -not (Test-Path "$sdk\platform-tools\adb.exe")) {
-            Write-Host '=== 安装 Android SDK 组件 ==='
+          $needSdk = -not ((Test-Path "$sdk\build-tools\33.0.2\aapt2.exe") -and (Test-Path "$sdk\platforms\android-33\android.jar") -and (Test-Path "$sdk\platform-tools\adb.exe") -and (Test-Path "$sdk\cmdline-tools\6.0\bin\sdkmanager.bat"))
+          if ($needSdk) {
+            Write-Host '=== 安装 Android SDK 组件（cmdline-tools 6.0 + Java 11 兼容版）==='
             Remove-Item $sdk -Recurse -Force -ErrorAction SilentlyContinue
-            curl.exe -L --retry 3 -sS -o cmdline.zip 'https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip'
+            curl.exe -L --retry 3 -sS -o cmdline.zip 'https://dl.google.com/android/repository/commandlinetools-win-8092744_latest.zip'
             Write-Host "cmdline bytes=$((Get-Item cmdline.zip).Length)"
             Remove-Item cmdx -Recurse -Force -ErrorAction SilentlyContinue
             Expand-Archive -Path cmdline.zip -DestinationPath cmdx -Force
-            New-Item -ItemType Directory -Force -Path "$sdk\cmdline-tools\latest" | Out-Null
-            Copy-Item 'cmdx\cmdline-tools\*' -Destination "$sdk\cmdline-tools\latest" -Recurse -Force
-            $sm = "$sdk\cmdline-tools\latest\bin\sdkmanager.bat"
-            Write-Host ("sdkmanager=" + (Test-Path $sm) + " j17=" + $env:JAVA_HOME_17_X64)
-            # sdkmanager 需要 JDK 17（class 61），Unity 自身用 JDK 11，这里临时切 JAVA_HOME
-            $env:JAVA_HOME = $env:JAVA_HOME_17_X64
-            $env:Path = "$env:JAVA_HOME\bin;$env:Path"
-            & java -version 2>&1 | Write-Host
-            cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" `"platform-tools`" `"platforms;android-33`" `"build-tools;33.0.2`" 2>&1" | Write-Host
-            cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" --licenses 2>&1" | Write-Host
-            # Unity 2022.3 只认 cmdline-tools/6.0 目录名，latest 要再复制一份
-            $ctl = "$sdk\cmdline-tools"
-            if (Test-Path "$ctl\latest\source.properties") {
-              foreach ($v in '6.0') {
-                if (-not (Test-Path "$ctl\$v")) { Copy-Item "$ctl\latest" "$ctl\$v" -Recurse -Force }
-                (Get-Content "$ctl\$v\source.properties") -replace 'Pkg.Revision=.*','Pkg.Revision=6.0' | Set-Content "$ctl\$v\source.properties"
-                Write-Host ("cmdline-tools " + $v + " ok=" + (Test-Path "$ctl\$v\source.properties"))
-              }
-            }
+            New-Item -ItemType Directory -Force -Path "$sdk\cmdline-tools\6.0" | Out-Null
+            Copy-Item 'cmdx\cmdline-tools\*' -Destination "$sdk\cmdline-tools\6.0" -Recurse -Force
+            $sm = "$sdk\cmdline-tools\6.0\bin\sdkmanager.bat"
+            Write-Host ("sdkmanager=" + (Test-Path $sm))
+            & cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" `"platform-tools`" `"platforms;android-33`" `"build-tools;33.0.2`" 2>&1" | Write-Host
+            & cmd /c "echo y| `"$sm`" --sdk_root=`"$sdk`" --licenses 2>&1" | Write-Host
+            Write-Host ('sdkmanager --list check:')
+            & cmd /c "`"$sm`" --sdk_root=`"$sdk`" --list 2>&1" | Select-Object -First 5 | Write-Host
           }
           Write-Host '=== SDK 目录 ==='
           Get-ChildItem $sdk -Directory -ErrorAction SilentlyContinue | Select -Expand Name | ForEach-Object { Write-Host "SDK_DIR=$_" }
-          $okSdk = (Test-Path "$sdk\build-tools\33.0.2\aapt2.exe") -and (Test-Path "$sdk\platforms\android-33\android.jar") -and (Test-Path "$sdk\platform-tools\adb.exe")
+          $okSdk = (Test-Path "$sdk\build-tools\33.0.2\aapt2.exe") -and (Test-Path "$sdk\platforms\android-33\android.jar") -and (Test-Path "$sdk\platform-tools\adb.exe") -and (Test-Path "$sdk\cmdline-tools\6.0\bin\sdkmanager.bat")
           Write-Host ("SDK_OK=" + $okSdk)
           if (-not $okSdk) { throw 'Android SDK 组件安装失败' }
 
