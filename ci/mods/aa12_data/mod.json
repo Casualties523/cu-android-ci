@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "id": "aa12_data",
+  "name": "示例模组：AA12（仅数据层）",
+  "author": "CuMods",
+  "order": 10,
+  "targets": ["1.0.2", "7.0.1"],
+  "type": "newitem",
+  "itemId": "aa12",
+  "displayName": { "zh-CN": "AA12自动霰弹枪", "EN": "AA12 Automatic Shotgun" },
+  "description": { "zh-CN": "实验性全自动霰弹枪。数据层已注册，预制体/贴图待 v2。", "EN": "Data-only registration; prefab and sprites come in v2." },
+  "item": {
+    "inheritFrom": "rifle",
+    "category": "weapon",
+    "value": 900,
+    "weight": 5.2,
+    "tags": "weapon,mod,shotgun"
+  }
+}
