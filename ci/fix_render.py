@@ -52,6 +52,7 @@ SH_SPRITE = r'''Shader "%(NAME)s"
     Properties
     {
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _BaseMap ("Base Map", 2D) = "white" {}
         _GraphTex ("Graph Texture", 2D) = "white" {}
         _HasGraphTex ("Has Graph Texture", Float) = 0
         _Color ("Tint", Color) = (1,1,1,1)
@@ -142,6 +143,38 @@ SH_SDF = r'''Shader "%(NAME)s"
         _StencilWriteMask ("Stencil Write Mask", Float) = 255
         _StencilReadMask ("Stencil Read Mask", Float) = 255
         _ColorMask ("Color Mask", Float) = 15
+        // 下面这些是原 TMP 材质序列化、但我们重写的 shader 没声明的属性，
+        // 缺一个 Unity 就在运行时报一条 "doesn't have a float or range property"，
+        // 列出来只为静默告警、材质能正常绑定，fragment 里不参与计算。
+        _WeightNormal ("Weight Normal", Range(0,1)) = 0
+        _WeightBold ("Weight Bold", Range(0,1)) = 0.75
+        _Bevel ("Bevel", Range(0,1)) = 0
+        _BevelWidth ("Bevel Width", Range(0,1)) = 0
+        _BevelRoundness ("Bevel Roundness", Range(0,1)) = 0
+        _BevelClamp ("Bevel Clamp", Float) = 0
+        _BevelOffset ("Bevel Offset", Float) = 0
+        _GlowPower ("Glow Power", Range(0,1)) = 0.75
+        _GlowOffset ("Glow Offset", Range(-1,1)) = 0
+        _GlowInner ("Glow Inner", Range(0,1)) = 0.05
+        _GlowOuter ("Glow Outer", Range(0,1)) = 0.05
+        _GlowColor ("Glow Color", Color) = (0,1,0,0.5)
+        _UnderlayColor ("Underlay Color", Color) = (0,0,0,0.5)
+        _UnderlayDilate ("Underlay Dilate", Range(0,1)) = 0
+        _UnderlaySoftness ("Underlay Softness", Range(0,1)) = 0
+        _UnderlayOffsetX ("Underlay Offset X", Float) = 0
+        _UnderlayOffsetY ("Underlay Offset Y", Float) = 0
+        _FaceUVSpeedX ("Face UV Speed X", Float) = 0
+        _FaceUVSpeedY ("Face UV Speed Y", Float) = 0
+        _OutlineUVSpeedX ("Outline UV Speed X", Float) = 0
+        _OutlineUVSpeedY ("Outline UV Speed Y", Float) = 0
+        _VertexOffsetX ("Vertex Offset X", Float) = 0
+        _VertexOffsetY ("Vertex Offset Y", Float) = 0
+        _ScaleRatioA ("Scale Ratio A", Float) = 1
+        _ScaleRatioB ("Scale Ratio B", Float) = 1
+        _ScaleRatioC ("Scale Ratio C", Float) = 1
+        _ShaderFlags ("Shader Flags", Float) = 0
+        _EnvMatrixRotation ("Env Matrix Rotation", Vector) = (0,0,0,0)
+        _MaskCoord ("Mask Coord", Vector) = (0,0,32767,32767)
     }
     SubShader
     {

@@ -1,12 +1,20 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // CI 诊断层：把运行时错误直接画到屏幕上，方便只有手机、没有 logcat 的时候截图定位。
 // 三指同时点按屏幕可切换显示/隐藏。
 public class CiDiag : MonoBehaviour
 {
+    private class Entry
+    {
+        public string msg;
+        public string stack;
+        public LogType type;
+    }
+
     private static CiDiag inst;
-    private static readonly List<string> lines = new List<string>();
+    private static readonly List<Entry> entries = new List<Entry>();
     private static int errCount;
     private bool show = true;
     private float tapTime = -1f;
@@ -15,6 +23,10 @@ public class CiDiag : MonoBehaviour
     private static void Boot()
     {
         if (inst != null) return;
+        // 兜底：强制横屏 + 全屏，避免被反导出工程里的默认朝向带成竖屏。
+        Screen.orientation = ScreenOrientation.LandscapeLeft;
+        Screen.fullScreen = true;
+
         GameObject go = new GameObject("CiDiag");
         Object.DontDestroyOnLoad(go);
         inst = go.AddComponent<CiDiag>();
@@ -34,10 +46,8 @@ public class CiDiag : MonoBehaviour
     {
         if (type == LogType.Log) return;
         errCount++;
-        if (lines.Count >= 60) lines.RemoveAt(0);
-        string s = msg;
-        if (s.Length > 220) s = s.Substring(0, 220);
-        lines.Add("[" + type + "] " + s);
+        if (entries.Count >= 40) entries.RemoveAt(0);
+        entries.Add(new Entry { msg = msg, stack = stack, type = type });
     }
 
     private void Update()
@@ -57,28 +67,78 @@ public class CiDiag : MonoBehaviour
         }
     }
 
+    private static string CamLine()
+    {
+        Camera c = Camera.main;
+        if (c == null) return "cam: NULL";
+        Color b = c.backgroundColor;
+        return "cam: clear=" + c.clearFlags + " bg=(" + b.r.ToString("0.00") + "," + b.g.ToString("0.00") + "," + b.b.ToString("0.00") + "," + b.a.ToString("0.00") + ")"
+            + " orth=" + c.orthographic + " size=" + c.orthographicSize.ToString("0.0")
+            + " pos=(" + c.transform.position.x.ToString("0.0") + "," + c.transform.position.y.ToString("0.0") + ")"
+            + " mask=" + c.cullingMask + " aspect=" + c.aspect.ToString("0.00") + " enabled=" + c.enabled;
+    }
+
+    private static string StatsLine()
+    {
+        Renderer[] rs = Object.FindObjectsOfType<Renderer>();
+        int bad = 0;
+        string badName = "";
+        for (int i = 0; i < rs.Length; i++)
+        {
+            Material[] ms = rs[i].sharedMaterials;
+            for (int j = 0; j < ms.Length; j++)
+            {
+                Material m = ms[j];
+                if (m == null) { bad++; continue; }
+                Shader s = m.shader;
+                if (s == null || s.name.Contains("InternalError") || s.name.Contains("FallbackError"))
+                {
+                    bad++;
+                    if (badName.Length == 0) badName = m.name + "|" + (s == null ? "<null>" : s.name);
+                }
+            }
+        }
+        Canvas[] cs = Object.FindObjectsOfType<Canvas>();
+        return "objs=" + rs.Length + " canvases=" + cs.Length + " badMat=" + bad + (badName.Length > 0 ? " (" + badName + ")" : "");
+    }
+
     private void OnGUI()
     {
         if (!show) return;
-        int fs = Mathf.Max(12, Mathf.RoundToInt(Screen.height / 78f));
+        int fs = Mathf.Max(10, Mathf.RoundToInt(Screen.height / 92f));
         GUI.skin.label.fontSize = fs;
-        GUI.skin.label.wordWrap = false;
+        GUI.skin.label.wordWrap = true;
 
-        int w = Mathf.RoundToInt(Screen.width * 0.72f);
-        int lineH = fs + 4;
-        int rows = Mathf.Min(lines.Count, 14);
-        int h = lineH * (rows + 4) + 12;
+        List<string> lines = new List<string>();
+        lines.Add("screen " + Screen.width + "x" + Screen.height + "  fps " + Mathf.RoundToInt(1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f)));
+        lines.Add("scene " + SceneManager.GetActiveScene().name + "  err " + errCount);
+        lines.Add(CamLine());
+        lines.Add(StatsLine());
+        lines.Add("--- last errors (3-finger tap to hide) ---");
 
-        GUI.color = new Color(0f, 0f, 0f, 0.62f);
+        int start = System.Math.Max(0, entries.Count - 8);
+        for (int i = start; i < entries.Count; i++)
+        {
+            Entry e = entries[i];
+            lines.Add("[" + e.type + "] " + e.msg);
+            if (!string.IsNullOrEmpty(e.stack))
+            {
+                string st = e.stack.Trim();
+                if (st.Length > 120) st = st.Substring(0, 120);
+                if (st.Length > 0) lines.Add("    " + st);
+            }
+        }
+
+        int lineH = fs + 3;
+        int w = Mathf.RoundToInt(Screen.width * 0.86f);
+        int h = lineH * lines.Count + 12;
+
+        GUI.color = new Color(0f, 0f, 0f, 0.66f);
         GUI.DrawTexture(new Rect(8, 8, w, h), Texture2D.whiteTexture);
         GUI.color = Color.white;
 
         GUILayout.BeginArea(new Rect(14, 12, w - 12, h - 8));
-        GUILayout.Label("screen " + Screen.width + "x" + Screen.height + "  fps " + Mathf.RoundToInt(1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f)));
-        GUILayout.Label("cam " + (Camera.main != null ? "ok" : "NULL") + "  scene " + UnityEngine.SceneManagement.SceneManager.GetActiveScene().name + "  err " + errCount);
-        GUILayout.Label("--- last errors (3-finger tap to hide) ---");
-        int start = Mathf.Max(0, lines.Count - 14);
-        for (int i = start; i < lines.Count; i++)
+        for (int i = 0; i < lines.Count; i++)
         {
             GUILayout.Label(lines[i]);
         }
