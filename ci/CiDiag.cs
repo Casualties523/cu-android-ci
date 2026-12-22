@@ -25,13 +25,49 @@ public class CiDiag : MonoBehaviour
     {
         if (inst != null) return;
         // 兜底：强制横屏 + 全屏，避免被反导出工程里的默认朝向带成竖屏。
-        Screen.orientation = ScreenOrientation.LandscapeLeft;
         Screen.fullScreen = true;
-        ForceLandscapeResolution();
+        ForceLandscape();
 
         GameObject go = new GameObject("CiDiag");
         Object.DontDestroyOnLoad(go);
         inst = go.AddComponent<CiDiag>();
+    }
+
+    // 运行时强制横屏。必须先打开 landscape 旋转位，否则 Unity 会以"没有可用旋转位"为由
+    // 拒绝 Screen.orientation 切换，窗口停在竖屏缓冲（1080x2340），UI 被放大 2 倍多。
+    private static void ForceLandscape()
+    {
+        try
+        {
+            Screen.autorotateToPortrait = false;
+            Screen.autorotateToPortraitUpsideDown = false;
+            Screen.autorotateToLandscapeLeft = true;
+            Screen.autorotateToLandscapeRight = true;
+            if (Screen.orientation != ScreenOrientation.LandscapeLeft &&
+                Screen.orientation != ScreenOrientation.LandscapeRight)
+            {
+                Screen.orientation = ScreenOrientation.LandscapeLeft;
+            }
+        }
+        catch (System.Exception)
+        {
+            // 某些机型/时机下 setter 会抛，忽略，留给下一轮重试
+        }
+        ForceLandscapeResolution();
+    }
+
+    private int landscapeRetry;
+
+    // Activity attach 之前设朝向可能不生效，前几秒反复补几次。
+    private void RetryLandscape()
+    {
+        if (++landscapeRetry > 20)
+        {
+            CancelInvoke(nameof(RetryLandscape));
+            return;
+        }
+        if (Screen.width > Screen.height && Screen.orientation == ScreenOrientation.LandscapeLeft) return;
+        ForceLandscape();
     }
 
     // 引擎若仍给出竖屏缓冲（宽 < 高），把当前尺寸横过来，
@@ -48,6 +84,7 @@ public class CiDiag : MonoBehaviour
     {
         Application.logMessageReceived += OnLog;
         ForceLandscapeResolution();
+        InvokeRepeating(nameof(RetryLandscape), 0.2f, 0.5f);
     }
 
     private void OnDestroy()

@@ -114,13 +114,19 @@ public static class AndroidBuilder
         // 横屏：显式锁 LandscapeLeft，避免 AutoRotation 在系统旋转锁闭时被当成竖屏，
         // Unity 读到 1080x2340 竖屏分辨率，UI 按 Screen.height/1080 被整体放大。
         // 注意：PlayerSettings.useOSAutoRotation 是 Unity 6 的 API，2022.3 没有（会 CS0117 编译失败）。
-        // 2022.3 的正确做法是四个 allowedAutorotateTo* 全关 + 固定 defaultInterfaceOrientation，
-        // 这样生成的清单就是 screenOrientation="landscape"。
+        // 2022.3 的正确做法是固定 defaultInterfaceOrientation 并把 portrait 旋转位关掉。
+        // 坑：四个 allowedAutorotateTo* 全 false 时，运行期 Screen.orientation = LandscapeLeft
+        // 会被 Unity 拒绝（没有可用旋转位），清单也回落成 unspecified(0)，窗口仍按竖屏起。
+        // 所以 landscape 两个位必须保持 true，只关 portrait。
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
-        PlayerSettings.allowedAutorotateToLandscapeLeft = false;
-        PlayerSettings.allowedAutorotateToLandscapeRight = false;
+        PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+        PlayerSettings.allowedAutorotateToLandscapeRight = true;
         PlayerSettings.allowedAutorotateToPortrait = false;
         PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+        Debug.Log("[CI] orientation=LandscapeLeft autorotate L=" + PlayerSettings.allowedAutorotateToLandscapeLeft +
+                  " R=" + PlayerSettings.allowedAutorotateToLandscapeRight +
+                  " P=" + PlayerSettings.allowedAutorotateToPortrait +
+                  " PU=" + PlayerSettings.allowedAutorotateToPortraitUpsideDown);
 
         PlayerSettings.graphicsJobs = false;
         PlayerSettings.colorSpace = ColorSpace.Linear;
