@@ -719,7 +719,7 @@ def orientation_fix():
         return
     t = read(p)
     repl = [
-        (r"defaultScreenOrientation: \d+", "defaultScreenOrientation: 1"),
+        (r"defaultScreenOrientation: \d+", "defaultScreenOrientation: 3"),
         (r"allowedAutorotateToPortrait: \d+", "allowedAutorotateToPortrait: 0"),
         (r"allowedAutorotateToPortraitUpsideDown: \d+", "allowedAutorotateToPortraitUpsideDown: 0"),
         (r"allowedAutorotateToLandscapeLeft: \d+", "allowedAutorotateToLandscapeLeft: 1"),
@@ -823,21 +823,19 @@ def repair_missing_atlas_refs():
 # 6c 插件清单：强制 launcher activity 横屏（PlayerSettings 未落到清单时的兜底）
 # --------------------------------------------------------------------------
 def install_android_manifest():
+    # 曾经在这里写了一份精简的 Assets/Plugins/Android/AndroidManifest.xml 想锁横屏。
+    # 结果適得其反：Unity 把这份文件当 custom main manifest 合并，我们的 <activity>
+    # 里没有 <intent-filter>（MAIN/LAUNCHER），打包出来的 APK 就没有启动入口 ——
+    # 手机上「已安装」但桌面和应用列表里都没有图标，点不开。而 screenOrientation
+    # 又被 PlayerSettings 覆盖回 unspecified(0)，横屏也没锁住，两头都没落好。
+    # 现在的做法：清掉这个文件，横屏交给 PlayerSettings + CiDiag 运行时强制。
     d = os.path.join(ROOT, "Assets", "Plugins", "Android")
-    os.makedirs(d, exist_ok=True)
     manifest = os.path.join(d, "AndroidManifest.xml")
-    content = """<?xml version=\"1.0\" encoding=\"utf-8\"?>
-<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">
-  <application>
-    <activity
-      android:name=\"com.unity3d.player.UnityPlayerActivity\"
-      android:screenOrientation=\"landscape\"
-      android:configChanges=\"orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|density|uiMode\" />
-  </application>
-</manifest>
-"""
-    write(manifest, content)
-    log("plugin AndroidManifest installed (launcher locked landscape)")
+    if os.path.exists(manifest):
+        os.remove(manifest)
+        log("removed stale custom AndroidManifest.xml (it killed the LAUNCHER entry)")
+    else:
+        log("no custom AndroidManifest.xml (keep Unity default template)")
 
 
 # --------------------------------------------------------------------------
