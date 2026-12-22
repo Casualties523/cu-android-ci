@@ -248,12 +248,6 @@ jobs:
           python ci\fix_render.py ExportedProject
           "dummy_left=$((Select-String -Path ExportedProject\Assets\Shader\*.shader -Pattern 'DummyShaderTextExporter' -List | Measure-Object).Count)"
 
-      - name: 修复语言包
-        run: python ci\fix_lang.py ExportedProject
-
-      - name: 补运行时判空
-        run: python ci\fix_guards.py ExportedProject
-
       - name: 装入签名模组（mods 目录）
         run: |
           python ci\fix_mods.py ExportedProject
