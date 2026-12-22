@@ -655,6 +655,29 @@ def keep_features_enabled():
     log("Renderer2D 全屏 pass(已改直通, 保持开启): %s" % (names or "无"))
 
 
+def install_cursor_texture():
+    """把 PC 的 cursor.png 放进 Resources，供 CuCursor.cs 运行时自绘光标。"""
+    src_png = os.path.join(ROOT, "Assets", "Texture2D", "cursor.png")
+    src_meta = src_png + ".meta"
+    if not os.path.exists(src_png):
+        log("WARN 未找到 cursor.png，跳过自绘光标贴图")
+        return
+    dst_png = os.path.join(ROOT, "Assets", "Resources", "ci_cursor.png")
+    dst_meta = dst_png + ".meta"
+    os.makedirs(os.path.dirname(dst_png), exist_ok=True)
+    with open(src_png, "rb") as f:
+        data = f.read()
+    with open(dst_png, "wb") as f:
+        f.write(data)
+    meta = read(src_meta)
+    guid = "c1c1c1d0c0de4a1c9b7e5f3a2d1b0c9e"
+    meta = re.sub(r"guid: [0-9a-f]{32}", "guid: " + guid, meta, count=1)
+    meta = re.sub(r"spriteMode: \d+", "spriteMode: 0", meta)
+    meta = re.sub(r"isReadable: \d+", "isReadable: 1", meta)
+    write(dst_meta, meta)
+    log("自绘光标贴图已就位: Assets/Resources/ci_cursor.png")
+
+
 def main():
     if not os.path.isdir(ROOT):
         print("project dir not found: " + ROOT)
@@ -663,6 +686,7 @@ def main():
     shader_fix()
     material_fix()
     keep_features_enabled()
+    install_cursor_texture()
     always_include()
     print("\n===== fix_render 汇总 =====")
     for line in LOG:
