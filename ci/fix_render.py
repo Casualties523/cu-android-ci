@@ -751,18 +751,38 @@ def repair_missing_atlas_refs():
         if m:
             existing.add(m.group(1))
 
-    # 已知可用的 LiberationSans SDF 图集，作为兜底图集。
-    fallback = "5ff7ea0cd83f98644951e560ef6b9215"
-    if fallback not in existing:
-        pngs = [
-            re.search(r"guid: ([0-9a-f]{32})", read(m)).group(1)
-            for m in glob.glob(os.path.join(ROOT, "Assets", "**", "*.png.meta"), recursive=True)
-            if re.search(r"guid: ([0-9a-f]{32})", read(m))
-        ]
-        fallback = pngs[0] if pngs else None
+    # 收集所有现存图集 PNG：guid -> 名字 token 集合（小写，去扩展名/空格/连字符）。
+    atlases = []  # (guid, tokens, png_name)
+    for pm in glob.glob(os.path.join(ROOT, "Assets", "**", "*.png.meta"), recursive=True):
+        t = read(pm)
+        gm = re.search(r"guid: ([0-9a-f]{32})", t)
+        if not gm:
+            continue
+        png_name = os.path.basename(pm)[:-5]  # 去 .meta
+        tokens = set(re.findall(r"[a-z0-9]+", png_name.lower()))
+        atlases.append((gm.group(1), tokens, png_name))
+
+    # 兜底图集：LiberationSans SDF Atlas（通用西文回退）。
+    fallback = None
+    for guid, tokens, name in atlases:
+        if "liberationsans" in tokens:
+            fallback = guid
+            break
+    if fallback is None and atlases:
+        fallback = atlases[0][0]
     if not fallback:
         log("WARN repair atlas: no usable fallback atlas texture")
         return
+
+    def pick_atlas(file_name):
+        """按文件名族匹配同字体图集；匹配不到就回退兜底图集。"""
+        tokens = set(re.findall(r"[a-z0-9]+", os.path.basename(file_name).lower()))
+        best, best_score = fallback, 0
+        for guid, tok, _ in atlases:
+            score = len(tokens & tok)
+            if score > best_score:
+                best, best_score = guid, score
+        return best
 
     tex_ref = re.compile(
         r"(m_Texture: \{fileID: \d+, guid: )([0-9a-f]{32})(, type: \d+\})"
@@ -771,6 +791,7 @@ def repair_missing_atlas_refs():
     atlas_ref = re.compile(
         r"(- \{fileID: 2800000, guid: )([0-9a-f]{32})(, type: \d+\})"
     )
+    zero = "0" * 32
     fixed = []
     for f in glob.glob(os.path.join(ROOT, "Assets", "**", "*.asset"), recursive=True) + \
              glob.glob(os.path.join(ROOT, "Assets", "**", "*.mat"), recursive=True):
@@ -778,21 +799,24 @@ def repair_missing_atlas_refs():
         if "guid:" not in t:
             continue
         orig = t
-        missing = set(g for g in re.findall(r"guid: ([0-9a-f]{32})", t) if g not in existing)
+        missing = set(g for g in re.findall(r"guid: ([0-9a-f]{32})", t)
+                      if g not in existing and g != zero)
         if not missing:
             continue
 
-        def repl_tex(m):
-            return m.group(1) + fallback + m.group(3)
+        target = pick_atlas(f)
+
+        def repl_tex(m, tgt=target):
+            return m.group(1) + tgt + m.group(3)
 
         t = tex_ref.sub(repl_tex, t)
         t = atlas_ref.sub(repl_tex, t)
         if t != orig:
             write(f, t)
-            fixed.append((os.path.relpath(f, ROOT), sorted(g[:8] for g in missing)))
-    log("missing atlas/tex refs repointed: %d file(s) -> %s" % (len(fixed), fallback[:8]))
-    for rel, ms in fixed:
-        log("  - %s (%s)" % (rel, ", ".join(ms)))
+            fixed.append((os.path.relpath(f, ROOT), sorted(g[:8] for g in missing), target[:8]))
+    log("missing atlas/tex refs repointed: %d file(s), fallback atlas %s" % (len(fixed), fallback[:8]))
+    for rel, ms, tgt in fixed:
+        log("  - %s (%s) -> atlas %s" % (rel, ", ".join(ms), tgt))
 
 
 # --------------------------------------------------------------------------
