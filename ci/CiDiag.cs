@@ -16,6 +16,7 @@ public class CiDiag : MonoBehaviour
     private static CiDiag inst;
     private static readonly List<Entry> entries = new List<Entry>();
     private static int errCount;
+    private static int warnCount;
     private bool show = true;
     private float tapTime = -1f;
 
@@ -45,7 +46,8 @@ public class CiDiag : MonoBehaviour
     private void OnLog(string msg, string stack, LogType type)
     {
         if (type == LogType.Log) return;
-        errCount++;
+        if (type == LogType.Warning) warnCount++;
+        else errCount++;
         if (entries.Count >= 40) entries.RemoveAt(0);
         entries.Add(new Entry { msg = msg, stack = stack, type = type });
     }
@@ -110,8 +112,10 @@ public class CiDiag : MonoBehaviour
         GUI.skin.label.wordWrap = true;
 
         List<string> lines = new List<string>();
-        lines.Add("screen " + Screen.width + "x" + Screen.height + "  fps " + Mathf.RoundToInt(1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f)));
-        lines.Add("scene " + SceneManager.GetActiveScene().name + "  err " + errCount);
+        lines.Add("screen " + Screen.width + "x" + Screen.height + "  res "
+            + Screen.currentResolution.width + "x" + Screen.currentResolution.height
+            + "  orient=" + Screen.orientation + "  fps " + Mathf.RoundToInt(1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f)));
+        lines.Add("scene " + SceneManager.GetActiveScene().name + "  err " + errCount + "  warn " + warnCount);
         lines.Add(CamLine());
         lines.Add(StatsLine());
         lines.Add("--- last errors (3-finger tap to hide) ---");

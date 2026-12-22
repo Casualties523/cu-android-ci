@@ -574,6 +574,83 @@ def shader_fix():
         log("replaced dummy shaders [%s]: %d -> %s" % (k, len(v), ", ".join(sorted(v)[:8]) + (" ..." if len(v) > 8 else "")))
 
 
+def _section(block, header):
+    m = re.search(r"    %s:\n(.*?)(?=\n    m_[A-Z]|\Z)" % re.escape(header), block, re.S)
+    return m.group(1) if m else ""
+
+
+def reconcile_shader_properties():
+    """按材质序列化的属性反查 shader Properties，补全缺失声明。
+
+    反导出的 dummy shader 属性不全，材质里绑定的 _FaceTex/_OutlineTex/_BumpMap、
+    各类 float/color/int 在 shader 上没声明，运行时 Unity 逐条打
+    "Material 'X' with Shader 'Y' doesn't have a ... property"，TMP 文字也会拿不到图集。
+    这里把同一 shader 下所有材质用到的属性取并集，缺什么补什么（声明但不参与计算）。
+    """
+    guid_shader = {}
+    for s in glob.glob(os.path.join(ROOT, "Assets", "Shader", "*.shader")):
+        mt = s + ".meta"
+        if not os.path.exists(mt):
+            continue
+        g = re.search(r"guid: ([0-9a-f]{32})", read(mt))
+        if g:
+            guid_shader[g.group(1)] = s
+
+    groups = {}
+    for mat in glob.glob(os.path.join(ROOT, "Assets", "Material", "*.mat")):
+        t = read(mat)
+        mg = re.search(r"m_Shader: \{fileID: \d+, guid: ([0-9a-f]{32})", t)
+        if not mg:
+            continue
+        sf = guid_shader.get(mg.group(1))
+        if not sf:
+            continue
+        g = groups.setdefault(sf, {"tex": set(), "float": set(), "color": set(), "int": set()})
+
+        for n in re.findall(r"^\s+(_\w+):\s*\n", _section(t, "m_TexEnvs"), re.M):
+            g["tex"].add(n)
+        for n in re.findall(r"^\s+(_\w+):\s*-?[\d.]+", _section(t, "m_Floats"), re.M):
+            g["float"].add(n)
+        for n in re.findall(r"^\s+(_\w+):\s*\{", _section(t, "m_Colors"), re.M):
+            g["color"].add(n)
+        for n in re.findall(r"^\s+(_\w+):\s*-?\d+", _section(t, "m_Ints"), re.M):
+            g["int"].add(n)
+
+    added_total = 0
+    for sf, g in groups.items():
+        t = read(sf)
+        pm = re.search(r"Properties\s*\{", t)
+        if not pm:
+            continue
+        # 大括号匹配，定位 Properties 块结束位置
+        depth = 1
+        i = pm.end()
+        while depth > 0 and i < len(t):
+            if t[i] == "{":
+                depth += 1
+            elif t[i] == "}":
+                depth -= 1
+            i += 1
+        close = i - 1
+        existing = set(re.findall(r"(_\w+)\s*\(", t[pm.start():close]))
+        decls = []
+        for n in sorted(g["tex"] - existing):
+            cube = n == "_Cube"
+            decls.append('        %s ("%s", %s) = "white" {}' % (n, n, "Cube" if cube else "2D"))
+        for n in sorted(g["float"] - existing):
+            decls.append('        %s ("%s", Float) = 0' % (n, n))
+        for n in sorted(g["color"] - existing):
+            decls.append('        %s ("%s", Color) = (1,1,1,1)' % (n, n))
+        for n in sorted(g["int"] - existing):
+            decls.append('        %s ("%s", Int) = 0' % (n, n))
+        if not decls:
+            continue
+        t = t[:close] + "\n" + "\n".join(decls) + "\n" + t[close:]
+        write(sf, t)
+        added_total += len(decls)
+    log("shader/material property reconciled: %d declarations added" % added_total)
+
+
 def shader_guids(names):
     out = {}
     for f in glob.glob(os.path.join(ROOT, "Assets", "Shader", "*.shader")):
@@ -722,6 +799,7 @@ def main():
         return 1
     tmp_font_fix()
     shader_fix()
+    reconcile_shader_properties()
     material_fix()
     keep_features_enabled()
     install_cursor_texture()

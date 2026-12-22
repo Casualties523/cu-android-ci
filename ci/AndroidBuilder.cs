@@ -111,8 +111,9 @@ public static class AndroidBuilder
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
 
-        // 横竖屏与原作一致（横屏）
-        PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+        // 横屏：显式锁 LandscapeLeft，避免 AutoRotation 在系统旋转锁闭时被当成竖屏，
+        // Unity 读到 1080x2340 竖屏分辨率，UI 按 Screen.height/1080 被整体放大。
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
         PlayerSettings.allowedAutorotateToLandscapeLeft = true;
         PlayerSettings.allowedAutorotateToLandscapeRight = true;
         PlayerSettings.allowedAutorotateToPortrait = false;
