@@ -231,6 +231,8 @@ jobs:
           Copy-Item ci\AndroidBuilder.cs ExportedProject\Assets\Editor\ -Force
           Copy-Item ci\CiDiag.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CiDiag.cs -Force
           Copy-Item ci\CuCursor.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuCursor.cs -Force
+          Copy-Item ci\CuMods.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuMods.cs -Force
+          Copy-Item ci\CuModCrypto.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModCrypto.cs -Force
           "assets=$( (Get-ChildItem ExportedProject\Assets -Recurse -File).Count )"
 
       - name: 应用脚本编译修正
@@ -242,6 +244,11 @@ jobs:
         run: |
           python ci\fix_render.py ExportedProject
           "dummy_left=$((Select-String -Path ExportedProject\Assets\Shader\*.shader -Pattern 'DummyShaderTextExporter' -List | Measure-Object).Count)"
+
+      - name: 装入签名模组（mods 目录）
+        run: |
+          python ci\fix_mods.py ExportedProject
+          if (Test-Path ExportedProject\Assets\Resources\Mods\index.txt) { Get-Content ExportedProject\Assets\Resources\Mods\index.txt }
 
       - name: 构建 APK
         timeout-minutes: 60

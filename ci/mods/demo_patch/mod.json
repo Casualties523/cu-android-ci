@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 2,
+  "id": "demo_patch",
+  "name": "示例模组：改价与改名",
+  "author": "CuMods",
+  "targets": ["1.0.2", "7.0.1"],
+  "type": "patch",
+  "patches": [
+    { "item": "rifle", "set": { "value": 999, "fullName": "[MOD] 步枪" } },
+    { "item": "bandage", "set": { "weight": 0.1 } }
+  ]
+}

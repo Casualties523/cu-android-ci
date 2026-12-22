@@ -130,6 +130,7 @@ public class CiDiag : MonoBehaviour
         lines.Add("scene " + SceneManager.GetActiveScene().name + "  err " + errCount + "  warn " + warnCount);
         lines.Add(CamLine());
         lines.Add(StatsLine());
+        try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
         lines.Add("--- last errors (3-finger tap to hide) ---");
 
         int start = System.Math.Max(0, entries.Count - 8);
