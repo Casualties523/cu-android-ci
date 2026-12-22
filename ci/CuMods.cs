@@ -308,6 +308,8 @@ public static class CuMods
         }
         catch (Exception e) { Debug.LogError("[CuMods] OnItemsReady: " + e); }
         finally { _applying = false; }
+        try { BuildEntities(); }
+        catch (Exception e) { Debug.LogError("[CuMods] BuildEntities: " + e); }
         Debug.Log("[CuMods] applied -> " + Summary + Detail());
     }
 
@@ -445,7 +447,7 @@ public static class CuMods
         bool tagsTouched = false;
         foreach (JProperty prop in def.Properties())
         {
-            if (prop.Name == "inheritFrom") continue;
+            if (IsEntityKey(prop.Name)) continue;
             if (SetField(info, prop.Name, prop.Value, rec)) rec.fieldsOk++;
             else { rec.fieldsFail++; rec.Note("item." + prop.Name + " 写不进去（字段不存在 / 类型不符 / 动作委托）"); }
             if (prop.Name == "tags") tagsTouched = true;
@@ -468,6 +470,51 @@ public static class CuMods
         info.SetTags();
         Item.GlobalItems[itemId] = info;
         rec.message = "已注册新物品 " + itemId + "（v1 只有数据，预制体/贴图待 v2）";
+    }
+
+    /// <summary>item 对象里这些键是「实体生成控制项」，不是 ItemInfo 字段。</summary>
+    private static bool IsEntityKey(string name)
+    {
+        return name == "inheritFrom" || name == "prefab" || name == "sprite" || name == "spriteSize";
+    }
+
+    /// <summary>v2：为声明了 prefab/sprite 的 newitem 生成实体模板并注册进 CuRes。</summary>
+    private static void BuildEntities()
+    {
+        for (int i = 0; i < All.Count; i++)
+        {
+            ModRecord rec = All[i];
+            if (!rec.applied || rec.type != "newitem") continue;
+            JObject json = ReadJson(rec);
+            if (json == null) continue;
+            string itemId = (string)(json["itemId"] ?? json["id"]);
+            if (string.IsNullOrEmpty(itemId)) continue;
+            if (CuRes.Has(itemId)) continue;                       // 幂等：已生成过
+
+            JObject def = json["item"] as JObject;
+            if (def == null) continue;
+            string from = (string)def["prefab"];
+            if (string.IsNullOrEmpty(from)) from = (string)def["inheritFrom"];
+            if (string.IsNullOrEmpty(from)) { rec.Note(itemId + " 没有 prefab/inheritFrom，只有数据"); continue; }
+
+            Sprite sprite = null;
+            string spriteFile = (string)def["sprite"];
+            if (!string.IsNullOrEmpty(spriteFile))
+            {
+                sprite = CuModAssets.LoadSprite(rec.id, spriteFile, 100f);
+                if (sprite == null) rec.Note(itemId + " 的贴图 " + spriteFile + " 装载失败，沿用原图");
+            }
+
+            UnityEngine.Vector2? size = null;
+            JArray sizeArr = def["spriteSize"] as JArray;
+            if (sizeArr != null && sizeArr.Count == 2)
+                size = new UnityEngine.Vector2((float)sizeArr[0], (float)sizeArr[1]);
+
+            GameObject tmpl = CuRes.CloneAs(from, itemId, sprite, size);
+            if (tmpl == null) { rec.Note(itemId + " 实体生成失败（克隆源 " + from + " 不可用）"); continue; }
+            CuRes.Register(itemId, tmpl);
+            rec.Note("实体已生成 " + itemId + " ← 克隆自 " + from);
+        }
     }
 
     private static string LangValue(JObject obj)

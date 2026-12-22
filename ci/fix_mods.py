@@ -38,9 +38,22 @@ def stage_mods(proj, ci_dir):
             os.makedirs(out, exist_ok=True)
             shutil.copyfile(jp, os.path.join(out, "mod.json.bytes"))
             shutil.copyfile(sp, os.path.join(out, "mod.sig.bytes"))
+            # 资源文件（png 等）原样放进 Resources/Mods/<id>/，Unity 会导入成 Texture2D
+            extra = 0
+            for fn in sorted(os.listdir(d)):
+                if fn in ("mod.json", "mod.sig"):
+                    continue
+                sp2 = os.path.join(d, fn)
+                if not os.path.isfile(sp2):
+                    continue
+                if not fn.lower().endswith((".png", ".jpg", ".jpeg")):
+                    print("[mods] SKIP asset %s/%s (只支持图片)" % (name, fn))
+                    continue
+                shutil.copyfile(sp2, os.path.join(out, fn))
+                extra += 1
             ids.append(name)
-            print("[mods] staged %s (%d + %d bytes)" % (
-                name, os.path.getsize(jp), os.path.getsize(sp)))
+            print("[mods] staged %s (%d + %d bytes, assets=%d)" % (
+                name, os.path.getsize(jp), os.path.getsize(sp), extra))
     if ids:
         os.makedirs(dst_root, exist_ok=True)
         with open(os.path.join(dst_root, "index.txt"), "w", encoding="utf-8", newline="\n") as f:

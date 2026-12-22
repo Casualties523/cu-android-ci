@@ -235,6 +235,7 @@ jobs:
           Copy-Item ci\CuModCrypto.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModCrypto.cs -Force
           Copy-Item ci\CuModsPanel.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModsPanel.cs -Force
           Copy-Item ci\CuModAssets.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModAssets.cs -Force
+          Copy-Item ci\CuRes.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRes.cs -Force
           "assets=$( (Get-ChildItem ExportedProject\Assets -Recurse -File).Count )"
 
       - name: 应用脚本编译修正
@@ -251,6 +252,11 @@ jobs:
         run: |
           python ci\fix_mods.py ExportedProject
           if (Test-Path ExportedProject\Assets\Resources\Mods\index.txt) { Get-Content ExportedProject\Assets\Resources\Mods\index.txt }
+
+      - name: 接通模组预制体路由（CuRes）
+        run: |
+          python ci\fix_resload.py ExportedProject
+          Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\*.cs -Pattern 'CuRes\.Load\(' | Measure-Object | ForEach-Object { Write-Host "cures_sites=$($_.Count)" }
 
       - name: 构建 APK
         timeout-minutes: 180
