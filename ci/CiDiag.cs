@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 // CI 诊断层：把运行时错误直接画到屏幕上，方便只有手机、没有 logcat 的时候截图定位。
 // 三指同时点按屏幕可切换显示/隐藏。
@@ -119,6 +120,83 @@ public class CiDiag : MonoBehaviour
         {
             tapTime = -1f;
         }
+        if (show && Time.unscaledTime >= uiNext)
+        {
+            uiNext = Time.unscaledTime + 3f;
+            RefreshUiSnapshot();
+        }
+    }
+
+    /// <summary>guard 只记一次，避免每帧刷屏。</summary>
+    private static readonly HashSet<string> guardSeen = new HashSet<string>();
+
+    public static void NoteGuard(string key)
+    {
+        try
+        {
+            if (!guardSeen.Add(key)) return;
+            warnCount++;
+            if (entries.Count >= 40) entries.RemoveAt(0);
+            entries.Add(new Entry { msg = "[guard] " + key, type = LogType.Warning });
+        }
+        catch { }
+    }
+
+    private static string uiLine = "(ui snapshot pending)";
+    private static float uiNext;
+
+    /// <summary>量一遍 Canvas 缩放与越界元素，用来定位"UI 尺寸失衡"到底是谁超了屏。</summary>
+    private static void RefreshUiSnapshot()
+    {
+        try
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            Canvas[] cs = Object.FindObjectsOfType<Canvas>();
+            for (int i = 0; i < cs.Length && i < 4; i++)
+            {
+                if (cs[i] == null) continue;
+                sb.Append("\n  cv ").Append(cs[i].name)
+                  .Append(" sf=").Append(cs[i].scaleFactor.ToString("0.###"))
+                  .Append(" ").Append(cs[i].pixelRect.width.ToString("0")).Append("x").Append(cs[i].pixelRect.height.ToString("0"))
+                  .Append(" mode=").Append((int)cs[i].renderMode);
+                CanvasScaler sc = cs[i].GetComponent<CanvasScaler>();
+                if (sc != null)
+                {
+                    sb.Append(" ref=").Append(sc.referenceResolution.x.ToString("0")).Append("x").Append(sc.referenceResolution.y.ToString("0"))
+                      .Append(" m=").Append(sc.matchWidthOrHeight.ToString("0.##"));
+                }
+            }
+            RectTransform[] rts = Object.FindObjectsOfType<RectTransform>();
+            int shown = 0;
+            for (int i = 0; i < rts.Length && shown < 5; i++)
+            {
+                RectTransform r = rts[i];
+                if (r == null || !r.gameObject.activeInHierarchy) continue;
+                Vector3[] c = new Vector3[4];
+                r.GetWorldCorners(c);
+                float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+                for (int k = 0; k < 4; k++)
+                {
+                    if (c[k].x < minX) minX = c[k].x;
+                    if (c[k].x > maxX) maxX = c[k].x;
+                    if (c[k].y < minY) minY = c[k].y;
+                    if (c[k].y > maxY) maxY = c[k].y;
+                }
+                if (maxX - minX < 2f) continue;
+                if (maxX > Screen.width + 1f || minX < -1f || maxY > Screen.height + 1f || minY < -1f)
+                {
+                    sb.Append("\n  OOB ").Append(r.name)
+                      .Append(" x").Append(minX.ToString("0")).Append("..").Append(maxX.ToString("0"))
+                      .Append(" y").Append(minY.ToString("0")).Append("..").Append(maxY.ToString("0"));
+                    shown++;
+                }
+            }
+            uiLine = sb.ToString();
+        }
+        catch (System.Exception e)
+        {
+            uiLine = " ui snapshot failed: " + e.Message;
+        }
     }
 
     private static string CamLine()
@@ -173,6 +251,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
         try { lines.Add(CuMods.Detail().TrimStart('\n')); } catch { }
         lines.Add("lang " + LangSource);
+        lines.Add("--- ui ---" + uiLine);
         lines.Add("--- last errors (3-finger tap to hide) ---");
 
         int start = System.Math.Max(0, entries.Count - 8);
