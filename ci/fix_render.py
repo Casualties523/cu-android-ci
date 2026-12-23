@@ -489,6 +489,8 @@ def tmp_font_fix():
             continue
         t = re.sub(r"isReadable: \d+", "isReadable: 1", t)
         t = re.sub(r"textureCompression: \d+", "textureCompression: 0", t)
+        # 平台覆盖的 textureFormat: -1 表示走平台默认压缩格式，动态字体写不进像素，统一钉死 Alpha8
+        t = re.sub(r"textureFormat: -1", "textureFormat: 1", t)
         t = re.sub(r"maxTextureSize: (\d+)", lambda m: "maxTextureSize: %d" % max(2048, int(m.group(1))), t)
         t = re.sub(r"alphaIsTransparency: \d+", "alphaIsTransparency: 1", t)
         write(meta, t)

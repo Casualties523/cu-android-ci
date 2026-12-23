@@ -16,6 +16,10 @@ public static class CuMainMenu
 
     public static void Install()
     {
+        // r26：主菜单自定义按钮整组下线——用户要求回到原版干净画面，
+        // 由原版五个隐形热区（睡袋/胶囊/收音机/磁带/实验台）承担点击。
+        Report = "off";
+        return;
         try
         {
             if (SceneManager.GetActiveScene().name != "PreGen") return;

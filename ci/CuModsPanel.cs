@@ -24,11 +24,11 @@ public class CuModsPanel : MonoBehaviour
 
     private void Update()
     {
-        // 四指同按 0.35s 切换；与 CiDiag 的三指手势区分开
-        if (Input.touchCount >= 4)
+        // 五指同按 1.0s 切换；四指太容易在操作中被误触，抬到五指
+        if (Input.touchCount >= 5)
         {
             if (held < 0f) held = Time.unscaledTime;
-            else if (Time.unscaledTime - held > 0.35f)
+            else if (Time.unscaledTime - held > 1.0f)
             {
                 show = !show;
                 scroll.y = 0f;
