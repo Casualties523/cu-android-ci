@@ -239,7 +239,6 @@ jobs:
           Copy-Item ci\CuModsPanel.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModsPanel.cs -Force
           Copy-Item ci\CuModAssets.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModAssets.cs -Force
           Copy-Item ci\CuRes.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRes.cs -Force
-          Copy-Item ci\CuTouch.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuTouch.cs -Force
           "assets=$( (Get-ChildItem ExportedProject\Assets -Recurse -File).Count )"
 
       - name: 应用脚本编译修正
@@ -263,9 +262,6 @@ jobs:
 
       - name: 补运行时判空
         run: python ci\fix_guards.py ExportedProject
-
-      - name: 接触屏摇杆/按键（CuTouch）
-        run: python ci\fix_touch.py ExportedProject
 
       - name: 补世界尺寸兜底（反导出丢字段）
         run: python ci\fix_worldsize.py ExportedProject
