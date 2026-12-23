@@ -260,6 +260,9 @@ jobs:
       - name: 补地形块 sprite（反导出丢 Tile 字段，世界全白）
         run: python ci\fix_tiles.py ExportedProject
 
+      - name: 修正 sprite 图幅（反导出把整图裁成 tight 包围盒，主菜单放大见局部）
+        run: python ci\fix_sprite_rect.py ExportedProject
+
       - name: 补运行时判空
         run: python ci\fix_guards.py ExportedProject
 

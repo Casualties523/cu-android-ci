@@ -128,14 +128,16 @@ public static class CuUiFit
                 // 直接接管：反导出包里的 CanvasScaler 常常是空壳/引用断了，
                 // 光改它的参数不会生效（上一轮就是这么白改的）。这里干脆把它关掉，
                 // 自己按"屏幕高 / 1080"给画布定缩放，等价于原版的高度匹配。
-                CanvasScaler sc = c.GetComponent<CanvasScaler>();
-                if (sc != null) sc.enabled = false;
+                // 不再关 CanvasScaler、也不写 scaleFactor：
+                // 实测它的数据本身是对的（ScaleWithScreenSize 1920x1080 match=1，
+                // 在 2340x1080 上算出来就是 1.0），主菜单"放大"跟画布缩放无关。
+                // 真凶是 sprite 的 textureRect 被反导出成 tight 包围盒，
+                // 已由 fix_sprite_rect.py 在数据侧修掉。这里只观察、不动手。
                 // 整套 UI 都是按 PC 的 1920x1080 设计的，这里按"等比 expand"钉死：
                 // sf = min(宽/1920, 高/1080)。2340x1080 上等于 1.0，
                 // 逻辑画布就是 2340x1080，等于把 PC 版原样放到宽屏里，所有界面布局一致。
                 float want = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
                 if (want < 0.2f) want = 0.2f;
-                c.scaleFactor = want;
                 lastRep = c.name + " sf" + c.scaleFactor.ToString("0.00")
                     + " want" + want.ToString("0.00")
                     + " " + Mathf.RoundToInt(c.pixelRect.width) + "x" + Mathf.RoundToInt(c.pixelRect.height);
@@ -232,10 +234,10 @@ public static class CuUiFit
             float sw = Screen.width, sh = Screen.height;
             if (sw < 2 || sh < 2) { BackdropReport = "bd scr0"; return; }
 
-            // 等比 contain
+            // 只测不缩。真凶已经在数据侧修掉（sprite textureRect 被导出成 tight 包围盒，
+            // 背景整幅只显示了中间一块并放大 3 倍多），这里再缩一次就是双重缩放。
             float s = Mathf.Min(sw / curW, sh / curH);
             s = Mathf.Clamp(s, 0.05f, 4f);
-            mb.localScale = new Vector3(bdBase.x * s, bdBase.y * s, bdBase.z);
 
             // 主菜单是"三层叠一起"的结构：
             //   ① 贴图层（Sky/云/山/洞/地板/Overlay，全部是 stretch 到父级铺满的）——要一直铺满屏幕
@@ -243,19 +245,9 @@ public static class CuUiFit
             //   ③ 相机层（清屏底色）
             // 整块 MenuBackground 缩到 s 以后，物件和热区会一起缩、对齐关系不变；
             // 但贴图层也跟着缩就会在四周露黑边，所以这里给贴图层做 1/s 反算，把它撑回原来的铺满范围。
-            float inv = 1f / Mathf.Max(s, 0.01f);
-            for (int i = 0; i < mb.childCount; i++)
-            {
-                RectTransform r1 = mb.GetChild(i) as RectTransform;
-                if (r1 == null) continue;
-                // 只处理 stretch 到父级的贴图层；固定尺寸的物件层保持跟随父级缩放
-                if (Mathf.Abs(r1.anchorMin.x - r1.anchorMax.x) < 0.5f) continue;
-                r1.localScale = new Vector3(inv, inv, 1f);
-            }
-
             BackdropReport = (found ? "bd g2100 " : "bd gself ")
                 + Mathf.RoundToInt(curW) + "x" + Mathf.RoundToInt(curH)
-                + " ls" + ls.ToString("0.00") + " ->x" + s.ToString("0.000");
+                + " ls" + ls.ToString("0.00") + " fit" + s.ToString("0.000");
         }
         catch (System.Exception e) { BackdropReport = "bd err " + e.GetType().Name; }
     }
