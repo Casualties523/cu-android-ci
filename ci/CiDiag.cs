@@ -371,6 +371,8 @@ public class CiDiag : MonoBehaviour
         if (GUI.Button(new Rect(8, by, bw, bh), "UI -")) { try { CuUiFit.Nudge(-0.02f); uiNext = 0f; } catch { } }
         if (GUI.Button(new Rect(8 + bw + 8, by, bw, bh), "UI +")) { try { CuUiFit.Nudge(0.02f); uiNext = 0f; } catch { } }
         if (GUI.Button(new Rect(8 + (bw + 8) * 2, by, bw, bh), "PG " + page)) { page = (page + 1) % 3; }
-        GUI.Label(new Rect(8 + (bw + 8) * 3, by + 2, bw * 3, bh), "uiScale=" + CuUiFit.Scale.ToString("0.00") + " p" + page);
+        if (GUI.Button(new Rect(8 + (bw + 8) * 3, by, bw, bh), "BG -")) { try { CuUiFit.BgNudge(-0.05f); uiNext = 0f; } catch { } }
+        if (GUI.Button(new Rect(8 + (bw + 8) * 4, by, bw, bh), "BG +")) { try { CuUiFit.BgNudge(0.05f); uiNext = 0f; } catch { } }
+        GUI.Label(new Rect(8 + (bw + 8) * 5, by + 2, bw * 3, bh), "uiScale=" + CuUiFit.Scale.ToString("0.00") + " bg=" + CuUiFit.BgScale.ToString("0.00") + " p" + page);
     }
 }

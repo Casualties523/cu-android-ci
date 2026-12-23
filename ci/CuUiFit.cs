@@ -66,6 +66,31 @@ public static class CuUiFit
 
     public static string BackdropReport = "(bd pending)";
 
+    /// <summary>主菜单整幅像素画的额外缩放系数，1.0 = 按 contain 刚好完整铺满。
+    /// 用户觉得画面大到压住 UI 时，这个值往下调即可，会记住。</summary>
+    public static float BgScale
+    {
+        get
+        {
+            if (bgScale < 0f) bgScale = PlayerPrefs.GetFloat("cu_bgscale", 0.75f);
+            return bgScale;
+        }
+        set
+        {
+            bgScale = Mathf.Clamp(value, 0.40f, 1.00f);
+            PlayerPrefs.SetFloat("cu_bgscale", bgScale);
+            PlayerPrefs.Save();
+        }
+    }
+
+    private static float bgScale = -1f;
+
+    public static void BgNudge(float delta)
+    {
+        BgScale = BgScale + delta;
+        Apply();
+    }
+
     /// <summary>
     /// 主菜单的背景画（MenuBackground）是按 16:9 画的，宽 2100 逻辑像素；21:9 屏的逻辑宽是 2340，
     /// 左右各差 120，于是两侧露出底色，看着像"没铺满/失衡"。这里只放大背景这一支，
@@ -104,13 +129,13 @@ public static class CuUiFit
             if (bw < 1f || bh < 1f) { BackdropReport = "bd nosub"; return; }
 
             // 等比 contain：整幅画完整可见，宽高都不会被裁掉。
-            float sc = Mathf.Min(cw / bw, ch / bh);
-            sc = Mathf.Clamp(sc, 0.55f, 1.0f);
+            float sc = Mathf.Min(cw / bw, ch / bh) * BgScale;
+            sc = Mathf.Clamp(sc, 0.25f, 1.0f);
             if (Mathf.Abs(mb.localScale.x - sc) > 0.002f)
                 mb.localScale = new Vector3(sc, sc, 1f);
             BackdropReport = "bd " + Mathf.RoundToInt(bw) + "x" + Mathf.RoundToInt(bh)
                 + " in " + Mathf.RoundToInt(cw) + "x" + Mathf.RoundToInt(ch)
-                + " x" + sc.ToString("0.000");
+                + " x" + sc.ToString("0.000") + " (bg " + BgScale.ToString("0.00") + ")";
         }
         catch (System.Exception e) { BackdropReport = "bd err " + e.GetType().Name; }
     }
