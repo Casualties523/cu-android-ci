@@ -19,8 +19,8 @@ public class CuFilter : MonoBehaviour
     const string PP = "cu_flt_";
 
     // ---- 当前参数（会被写进 shader 全局 uniform）----
-    public static float Bright = 0.62f;   // 全局亮度
-    public static float Vig = 3.0f;       // 径向暗角强度（越大暗得越狠、收得越紧）
+    public static float Bright = 0.82f;   // 全局亮度
+    public static float Vig = 1.6f;       // 径向暗角强度（越大暗得越狠、收得越紧）
     public static float Grain = 0.12f;    // 颗粒幅度
     public static float Contrast = 1.0f;  // 对比度
     public static float Sat = 1.0f;       // 饱和度
@@ -41,7 +41,7 @@ public class CuFilter : MonoBehaviour
     static readonly Preset[] Presets = new Preset[]
     {
         // 按 XiaoQ 1.0.2 实机截图量化反推的一组起点
-        new Preset("XIAOQ-LIKE", 0.62f, 3.0f, 0.12f, 1.00f, 1.00f, 0.00f),
+        new Preset("XIAOQ-LIKE", 0.82f, 1.6f, 0.10f, 1.00f, 1.00f, 0.00f),
         // 原版直出（不做任何处理），用来对比"我们到底差了多少"
         new Preset("VANILLA",     1.00f, 0.0f, 0.00f, 1.00f, 1.00f, 0.00f),
         // 更狠的暗场，接近原版地下的观感
@@ -87,7 +87,7 @@ public class CuFilter : MonoBehaviour
 
     static void ResetPrefs()
     {
-        Bright = 0.62f; Vig = 3.0f; Grain = 0.12f;
+        Bright = 0.82f; Vig = 1.6f; Grain = 0.12f;
         Contrast = 1.0f; Sat = 1.0f; Warm = 0.0f;
         SavePrefs();
     }

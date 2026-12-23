@@ -47,7 +47,7 @@ def write(p, s):
 # --------------------------------------------------------------------------
 # shader 模板
 # --------------------------------------------------------------------------
-SH_SPRITE = r'''Shader "%(NAME)s"
+SH_SPRITE_POST = r'''Shader "%(NAME)s"
 {
     Properties
     {
@@ -140,12 +140,84 @@ SH_SPRITE = r'''Shader "%(NAME)s"
                 float g = dot(rgb, float3(0.299, 0.587, 0.114));
                 rgb = lerp(float3(g, g, g), rgb, _CuSat);
                 rgb *= _CuBright;
-                rgb *= lerp(0.05, 1.0, vig);
+                rgb *= lerp(0.35, 1.0, vig);   // 边缘保底 0.35：0.05 会把四周压成纯黑，颜色全看不见
                 rgb *= (1.0 + (n - 0.5) * _CuGrain);
                 rgb *= float3(1.0 + _CuWarm * 0.10, 1.0, 1.0 - _CuWarm * 0.10);
 
                 c.rgb = saturate(rgb);
                 return c;
+                return c;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
+
+# 不带滤镜的纯精灵模板：角色是多个肢体 sprite 叠出来的（WoundViewLimb 有 15 个），
+# 每层都乘一次亮度/暗角会叠成纯黑（r38 上机截图里角色就是黑剪影）。
+# 所以压暗只给地形/背景（Sprite-Lit/Unlit-Default）承担，角色和物件保持原色。
+SH_SPRITE = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _BaseMap ("Base Map", 2D) = "white" {}
+        _GraphTex ("Graph Texture", 2D) = "white" {}
+        _HasGraphTex ("Has Graph Texture", Float) = 0
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+        _Flip ("Flip", Vector) = (1,1,1,1)
+        _BaseColor ("Base Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t
+            {
+                float4 vertex : POSITION;
+                float4 color  : COLOR;
+                float2 uv     : TEXCOORD0;
+            };
+
+            struct v2f
+            {
+                float4 pos   : SV_POSITION;
+                fixed4 color : COLOR;
+                float2 uv    : TEXCOORD0;
+            };
+
+            sampler2D _MainTex;
+            fixed4 _Color;
+            fixed4 _RendererColor;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color * _RendererColor;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                fixed4 c = tex2D(_MainTex, i.uv);
+                c *= i.color;
                 return c;
             }
             ENDCG
@@ -487,6 +559,9 @@ def pick_template(name):
         return "sdf", SH_SDF
     if "fallbackerror" in n:
         return "error", SH_ERROR
+    # 地形/背景用的 URP 2D 精灵着色：这一层才承担全局压暗+暗角+颗粒
+    if n.startswith("universal render pipeline/2d/sprite-lit") or n.startswith("universal render pipeline/2d/sprite-unlit"):
+        return "sprite_post", SH_SPRITE_POST
     if "light2d" in n or "shadow" in n:
         # 曾经的 SH_WHITE 是 Blend One Zero —— 2D 光照 pass 整屏覆盖后
         # 把整个游戏画面刷成纯白（r34 截图 3 的大面积白/浅灰）。
