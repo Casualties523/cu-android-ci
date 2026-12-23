@@ -96,6 +96,17 @@ SH_SPRITE = r'''Shader "%(NAME)s"
             fixed4 _Color;
             fixed4 _RendererColor;
 
+            // ---- 游戏内滤镜参数（CuFilter.cs 用 Shader.SetGlobalFloat 推过来）----
+            // _CuReady 是"已初始化"标记：CuFilter 没编进包里时这里保持 0，frag 原样输出，
+            // 不会因为 uniform 默认值 0 把整屏拉黑。
+            float _CuBright;
+            float _CuVig;
+            float _CuGrain;
+            float _CuContrast;
+            float _CuSat;
+            float _CuWarm;
+            float _CuReady;
+
             v2f vert (appdata_t v)
             {
                 v2f o;
@@ -116,13 +127,25 @@ SH_SPRITE = r'''Shader "%(NAME)s"
                 // 只影响世界里的 SpriteRenderer（UI 走 Unity 内置 UI/Default，不受影响）。
                 float2 suv = i.scr.xy / max(i.scr.w, 1e-5);
                 float2 dv = suv - 0.5;
-                // 参数按 XiaoQ 原生 1.0.2 实机截图量化校准（同版本、shader 完整的参照包）：
-                //   XiaoQ 中心区亮度 62.5 / 地面 27.5 / 左右边缘约 50，而我们当时是 100 / 65 / 103
-                //   → 缺的正是原版 Volume 里那层全局压暗 + 径向暗角 + 颗粒。
-                // vig：中心 1.0，左右/上下边缘约 0.25，四角约 0；乘 3.0 让暗角真正收到屏幕边上。
-                float vig = saturate(1.0 - dot(dv, dv) * 3.0);
+                // 原版这层是 URP Volume 后处理（全局压暗 + 径向暗角 + 颗粒 + 色调），
+                // 反导出后只剩空壳 shader，画面就直出成"又平又亮没颗粒"。这里把它挪进精灵着色；
+                // 强度不写死，由游戏内 CuFilter 面板实时调（三指 0.8s 呼出，参数存 PlayerPrefs）。
+                if (_CuReady < 0.5) return c;
+
+                float vig = saturate(1.0 - dot(dv, dv) * _CuVig);   // 中心 1，边缘 0
                 float n = frac(sin(dot(floor(suv * _ScreenParams.xy), float2(12.9898, 78.233))) * 43758.5453);
-                c.rgb *= (0.62 + (n - 0.5) * 0.12) * lerp(0.15, 1.0, vig);
+
+                float3 rgb = c.rgb;
+                rgb = (rgb - 0.5) * _CuContrast + 0.5;
+                float g = dot(rgb, float3(0.299, 0.587, 0.114));
+                rgb = lerp(float3(g, g, g), rgb, _CuSat);
+                rgb *= _CuBright;
+                rgb *= lerp(0.05, 1.0, vig);
+                rgb *= (1.0 + (n - 0.5) * _CuGrain);
+                rgb *= float3(1.0 + _CuWarm * 0.10, 1.0, 1.0 - _CuWarm * 0.10);
+
+                c.rgb = saturate(rgb);
+                return c;
                 return c;
             }
             ENDCG
