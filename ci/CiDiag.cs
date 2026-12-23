@@ -121,11 +121,11 @@ public class CiDiag : MonoBehaviour
         {
             tapTime = -1f;
         }
-        if (show && Time.unscaledTime >= uiNext)
+        if (Time.unscaledTime >= uiNext)
         {
             uiNext = Time.unscaledTime + 3f;
             try { CuUiFit.Apply(); } catch { }
-            RefreshUiSnapshot();
+            if (show) RefreshUiSnapshot();
         }
     }
 
@@ -253,7 +253,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
         try { lines.Add(CuMods.Detail().TrimStart('\n')); } catch { }
         lines.Add("lang " + LangSource);
-        lines.Add("--- ui ---" + uiLine);
+        lines.Add("--- ui --- scale " + CuUiFit.Scale.ToString("0.00") + "  " + CuUiFit.ClipReport + uiLine);
         lines.Add("--- last errors (3-finger tap to hide) ---");
 
         int start = System.Math.Max(0, entries.Count - 8);
@@ -272,17 +272,22 @@ public class CiDiag : MonoBehaviour
         int lineH = fs + 3;
         int w = Mathf.RoundToInt(Screen.width * 0.86f);
         int h = lineH * lines.Count + 12;
+        int hardMax = Screen.height - 110;
+        if (h > hardMax) h = hardMax;
 
         GUI.color = new Color(0f, 0f, 0f, 0.66f);
         GUI.DrawTexture(new Rect(8, 8, w, h), Texture2D.whiteTexture);
         GUI.color = Color.white;
 
-        GUILayout.BeginArea(new Rect(14, 12, w - 12, h - 8));
+        // BeginGroup 会把超出的行裁掉，避免长行画到框外"穿"出去
+        GUI.BeginGroup(new Rect(8, 8, w, h));
+        GUILayout.BeginArea(new Rect(6, 4, w - 12, h - 8));
         for (int i = 0; i < lines.Count; i++)
         {
             GUILayout.Label(lines[i]);
         }
         GUILayout.EndArea();
+        GUI.EndGroup();
 
         // UI 缩放现场调节：觉得字小就 UI+，太大就 UI-
         int bh = fs + 12;

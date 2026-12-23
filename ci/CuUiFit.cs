@@ -22,6 +22,9 @@ public static class CuUiFit
         try
         {
             string sc = SceneManager.GetActiveScene().name;
+            // 只动菜单场景。游戏内 HUD 的缩放一变，触摸坐标换算就可能错位，
+            // 之前"进入后逻辑不对"很可能就是这么来的，先彻底隔离。
+            if (sc != "PreGen") return;
             if (sc != lastScene)
             {
                 lastScene = sc;
@@ -33,6 +36,7 @@ public static class CuUiFit
                 float aspect = (float)Screen.width / Mathf.Max(1f, (float)Screen.height);
                 Scale = aspect <= 1.80f ? 1f : Mathf.Clamp(1f + (aspect - 1.80f) * 0.22f, 1f, 1.08f);
             }
+            FixClip();
             if (Mathf.Abs(applied - Scale) < 0.001f) return;
             applied = Scale;
 
@@ -58,6 +62,54 @@ public static class CuUiFit
         Scale = Mathf.Clamp(Scale + delta, 0.90f, 1.20f);
         applied = -1f;
         Apply();
+    }
+
+    public static string ClipReport = "(clip pending)";
+
+    /// <summary>
+    /// ScrollRect 的 RectMask2D 靠 shader 的 _ClipRect 做裁剪；PC 包里的 UI 材质多半是
+    /// AssetRipper 重建的克隆 shader，没有这个属性，于是滚动时文字会穿出面板边框。
+    /// 这里把不支持裁剪的 UI 材质换成内置 UI/Default（文字用 UI/Default Font），保住裁剪。
+    /// </summary>
+    public static void FixClip()
+    {
+        try
+        {
+            Shader def = Shader.Find("UI/Default");
+            Shader defFont = Shader.Find("UI/Default Font");
+            if (def == null)
+            {
+                ClipReport = "UI/Default missing";
+                return;
+            }
+            System.Text.StringBuilder bad = new System.Text.StringBuilder();
+            int fixedCount = 0;
+            MaskableGraphic[] gs = Object.FindObjectsOfType<MaskableGraphic>();
+            for (int i = 0; i < gs.Length; i++)
+            {
+                MaskableGraphic g = gs[i];
+                if (g == null) continue;
+                Material m = g.material;
+                if (m == null || m.shader == null) continue;
+                if (m.HasProperty("_ClipRect")) continue;
+                string sn = m.shader.name;
+                if (sn.StartsWith("TextMeshPro")) continue;
+                Shader target = (g is Text && defFont != null) ? defFont : def;
+                if (target == null) continue;
+                Material nm = new Material(target);
+                nm.name = "CuUiClip";
+                if (nm.HasProperty("_MainTex") && m.HasProperty("_MainTex")) nm.mainTexture = m.mainTexture;
+                if (nm.HasProperty("_Color") && m.HasProperty("_Color")) nm.SetColor("_Color", m.GetColor("_Color"));
+                g.material = nm;
+                fixedCount++;
+                if (bad.Length < 70) bad.Append(sn).Append(' ');
+            }
+            ClipReport = "fixed " + fixedCount + (bad.Length > 0 ? "[" + bad.ToString().TrimEnd() + "]" : "");
+        }
+        catch (System.Exception e)
+        {
+            ClipReport = "clip err " + e.GetType().Name;
+        }
     }
 
     /// <summary>贴边的标题/版本标记在 21:9 上会紧贴屏幕边缘，往内收一点。每个对象只收一次。</summary>
