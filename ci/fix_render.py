@@ -116,9 +116,13 @@ SH_SPRITE = r'''Shader "%(NAME)s"
                 // 只影响世界里的 SpriteRenderer（UI 走 Unity 内置 UI/Default，不受影响）。
                 float2 suv = i.scr.xy / max(i.scr.w, 1e-5);
                 float2 dv = suv - 0.5;
-                float vig = saturate(1.0 - dot(dv, dv) * 1.30);      // 中心 1.0，四角约 0.68
+                // 参数按 XiaoQ 原生 1.0.2 实机截图量化校准（同版本、shader 完整的参照包）：
+                //   XiaoQ 中心区亮度 62.5 / 地面 27.5 / 左右边缘约 50，而我们当时是 100 / 65 / 103
+                //   → 缺的正是原版 Volume 里那层全局压暗 + 径向暗角 + 颗粒。
+                // vig：中心 1.0，左右/上下边缘约 0.25，四角约 0；乘 3.0 让暗角真正收到屏幕边上。
+                float vig = saturate(1.0 - dot(dv, dv) * 3.0);
                 float n = frac(sin(dot(floor(suv * _ScreenParams.xy), float2(12.9898, 78.233))) * 43758.5453);
-                c.rgb *= (0.92 + (n - 0.5) * 0.075) * lerp(0.70, 1.0, vig);
+                c.rgb *= (0.62 + (n - 0.5) * 0.12) * lerp(0.15, 1.0, vig);
                 return c;
             }
             ENDCG
