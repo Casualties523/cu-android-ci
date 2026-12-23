@@ -155,7 +155,7 @@ public class CiDiag : MonoBehaviour
             string t = w.loadingText != null ? w.loadingText.text : "?";
             if (t != null && t.Length > 46) t = t.Substring(0, 46);
             string lo = w.loadingObject != null ? (w.loadingObject.activeSelf ? "on" : "off") : "?";
-            return "gen load=" + lo + " gen=" + (w.generatingWorld ? 1 : 0) + " text=" + t;
+            return "gen load=" + lo + " gen=" + (w.generatingWorld ? 1 : 0) + " " + w.chunkWidth + "x" + w.chunkHeight + " text=" + t;
         }
         catch (System.Exception e) { return "gen err " + e.GetType().Name; }
     }
@@ -176,6 +176,7 @@ public class CiDiag : MonoBehaviour
     }
 
     private static int page;
+    private static readonly List<string> badMats = new List<string>();
     private static string uiLine = "(ui snapshot pending)";
     private static float uiNext;
 
@@ -261,6 +262,11 @@ public class CiDiag : MonoBehaviour
                 {
                     bad++;
                     if (badName.Length == 0) badName = m.name + "|" + (s == null ? "<null>" : s.name);
+                    if (badMats.Count < 24)
+                    {
+                        string tag = m.name + ":" + (s == null ? "null" : s.name);
+                        if (!badMats.Contains(tag)) badMats.Add(tag);
+                    }
                 }
             }
         }
@@ -299,6 +305,16 @@ public class CiDiag : MonoBehaviour
         else if (page == 1)
         {
             lines.Add("p1 ui  scale " + CuUiFit.Scale.ToString("0.00") + "  " + CuUiFit.ClipReport + "  " + CuWindow.Report);
+            if (badMats.Count > 0)
+            {
+                lines.Add("badMat " + badMats.Count);
+                for (int i2 = 0; i2 < badMats.Count && i2 < 8; i2++)
+                {
+                    string bm = badMats[i2];
+                    if (bm.Length > 52) bm = bm.Substring(0, 52);
+                    lines.Add("  " + bm);
+                }
+            }
             string u = uiLine ?? "";
             string[] parts = u.Split('\n');
             for (int i2 = 0; i2 < parts.Length && i2 < 14; i2++)
