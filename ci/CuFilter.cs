@@ -25,6 +25,7 @@ public class CuFilter : MonoBehaviour
     public static float Contrast = 1.0f;  // 对比度
     public static float Sat = 1.0f;       // 饱和度
     public static float Warm = 0.0f;      // 色温 -1 冷 / +1 暖
+    public static bool Enabled = false;    // 默认关：先让 URP 自己的后处理出效果，不够再手动开这层
 
     bool show;
     float held = -1f;
@@ -71,6 +72,7 @@ public class CuFilter : MonoBehaviour
         Contrast = PlayerPrefs.GetFloat(PP + "c", Contrast);
         Sat      = PlayerPrefs.GetFloat(PP + "s", Sat);
         Warm     = PlayerPrefs.GetFloat(PP + "w", Warm);
+        Enabled  = PlayerPrefs.GetInt(PP + "on", 0) != 0;
     }
 
     static void SavePrefs()
@@ -81,6 +83,7 @@ public class CuFilter : MonoBehaviour
         PlayerPrefs.SetFloat(PP + "c", Contrast);
         PlayerPrefs.SetFloat(PP + "s", Sat);
         PlayerPrefs.SetFloat(PP + "w", Warm);
+        PlayerPrefs.SetInt(PP + "on", Enabled ? 1 : 0);
         PlayerPrefs.SetInt(PP + "ok", 1);
         PlayerPrefs.Save();
     }
@@ -120,7 +123,7 @@ public class CuFilter : MonoBehaviour
         else held = -1f;
 
         // 只在游戏世界里启用：主菜单（PreGen）是已经验收过的那一版，不要被滤镜改掉
-        bool inWorld = SceneManager.GetActiveScene().name == "SampleScene";
+        bool inWorld = Enabled && SceneManager.GetActiveScene().name == "SampleScene";
         if (dirty || inWorld != _lastOn) { Push(inWorld); dirty = false; }
     }
 
@@ -144,7 +147,12 @@ public class CuFilter : MonoBehaviour
         GUI.color = Color.white;
 
         GUILayout.BeginArea(new Rect(x + fs, y + fs, w - fs * 2f, h - fs * 2f));
-        GUILayout.Label("<b>FILTER</b>   drag to tune   3-finger 0.8s to close", st);
+        GUILayout.Label("<b>FILTER</b>   enabled=" + (Enabled ? "ON" : "OFF") + "   3-finger 0.8s to close", st);
+        if (GUILayout.Button(Enabled ? "TURN OFF (use URP as-is)" : "TURN ON (add manual tone layer)", GUILayout.Height(fs * 2.2f)))
+        {
+            Enabled = !Enabled;
+            dirty = true;
+        }
         GUILayout.Space(fs * 0.4f);
 
         Bright   = Slider("BRIGHT", Bright, 0.10f, 1.60f, st, fs);

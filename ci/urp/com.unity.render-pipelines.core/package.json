@@ -1,0 +1,7 @@
+{
+  "name": "com.unity.render-pipelines.core",
+  "version": "14.0.12",
+  "unity": "2022.3",
+  "displayName": "com.unity.render-pipelines.core",
+  "description": "local pruned copy (ShaderLibrary + Shaders only)"
+}

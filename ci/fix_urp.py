@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""fix_urp.py —— 把 Assets/Shader 里的 URP 空壳内容换回 Unity 自带 URP 包的真 shader。
+
+背景：AssetRipper 读不了 URP 的 HLSL，导出的 68 个 shader 里 62 个是
+DummyShaderTextExporter 的空壳（Universal Render Pipeline/*、Hidden/Universal/*、
+Hidden/Light2D*、Hidden/Core/*）。这些本该由引擎包提供，但工程 Packages/manifest.json
+里根本没有 URP 依赖，所以一直是空壳在顶 —— Sprite-Lit 不处理顶点色/alpha，
+后处理 pass 空转，画面于是直出又平又亮。
+
+解法：工程里放一份裁剪过的 URP 包（只留 ShaderLibrary + Shaders），
+这里按 shader 名把真身覆盖进 Assets/Shader/ 同名文件（.meta 不动，材质引用不断）。
+覆盖失败的保持 fix_render.py 生成的手写模板兜底。
+"""
+import glob
+import os
+import re
+import shutil
+import sys
+
+URP_NS = (
+    "universal render pipeline/",
+    "hidden/universal",
+    "hidden/light2d",
+    "hidden/core",
+    "hidden/composter",
+    "hidden/compositor",
+)
+
+
+def shader_name(path):
+    try:
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+            head = f.read(6000)
+    except OSError:
+        return None
+    m = re.search(r'Shader\s+"([^"]+)"', head)
+    return m.group(1) if m else None
+
+
+def main():
+    root = sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"
+    pkg = os.path.join(root, "Packages")
+    table = {}
+    for p in glob.glob(os.path.join(pkg, "com.unity.render-pipelines.*", "Shaders", "**", "*.shader"),
+                       recursive=True):
+        n = shader_name(p)
+        if n:
+            table[n] = p
+    print("[fix_urp] package shaders %d" % len(table))
+
+    ok = miss = 0
+    misses = []
+    for p in sorted(glob.glob(os.path.join(root, "Assets", "Shader", "*.shader"))):
+        n = shader_name(p)
+        if not n or not n.lower().startswith(URP_NS):
+            continue
+        src = table.get(n)
+        if not src:
+            miss += 1
+            misses.append(n)
+            continue
+        shutil.copyfile(src, p)
+        ok += 1
+
+    print("[fix_urp] replaced %d  missing %d" % (ok, miss))
+    for n in misses[:20]:
+        print("[fix_urp] MISS %s" % n)
+
+
+if __name__ == "__main__":
+    main()

@@ -239,6 +239,8 @@ jobs:
           Copy-Item ci\CuModsPanel.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModsPanel.cs -Force
           Copy-Item ci\CuModAssets.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModAssets.cs -Force
           Copy-Item ci\CuRes.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRes.cs -Force
+          New-Item -ItemType Directory -Force -Path ExportedProject\Packages | Out-Null
+          Copy-Item ci\urp\* ExportedProject\Packages\ -Recurse -Force
           Copy-Item ci\CuFilter.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuFilter.cs -Force
           "assets=$( (Get-ChildItem ExportedProject\Assets -Recurse -File).Count )"
 
@@ -251,6 +253,11 @@ jobs:
         run: |
           python ci\fix_render.py ExportedProject
           "dummy_left=$((Select-String -Path ExportedProject\Assets\Shader\*.shader -Pattern 'DummyShaderTextExporter' -List | Measure-Object).Count)"
+
+      - name: 恢复 URP 真 shader（工程没装 URP 包，AssetRipper 把 62 个 URP shader 导成了空壳）
+        run: |
+          python ci\fix_urp.py ExportedProject
+          "urp_dummy_left=$((Select-String -Path ExportedProject\Assets\Shader\*.shader -Pattern 'DummyShaderTextExporter' -List | Measure-Object).Count)"
 
       - name: 修复语言包
         run: python ci\fix_lang.py ExportedProject
