@@ -110,10 +110,14 @@ public static class CuUiFit
         try
         {
             Canvas[] cs = Object.FindObjectsOfType<Canvas>();
+            int done = 0;
+            string lastRep = "none";
             for (int i = 0; i < cs.Length; i++)
             {
                 Canvas c = cs[i];
                 if (c == null || !c.isRootCanvas) continue;
+                // 自己加的光标画布不参与：它要始终按屏幕像素 1:1
+                if (c.name == "CuCursorCanvas") continue;
                 // 直接接管：反导出包里的 CanvasScaler 常常是空壳/引用断了，
                 // 光改它的参数不会生效（上一轮就是这么白改的）。这里干脆把它关掉，
                 // 自己按"屏幕高 / 1080"给画布定缩放，等价于原版的高度匹配。
@@ -125,12 +129,12 @@ public static class CuUiFit
                 float want = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
                 if (want < 0.2f) want = 0.2f;
                 c.scaleFactor = want;
-                ScalerReport = "cs " + c.name + " sf" + c.scaleFactor.ToString("0.00")
+                lastRep = c.name + " sf" + c.scaleFactor.ToString("0.00")
                     + " want" + want.ToString("0.00")
                     + " " + Mathf.RoundToInt(c.pixelRect.width) + "x" + Mathf.RoundToInt(c.pixelRect.height);
-                break;
+                done++;
             }
-            if (ScalerReport == "(cs pending)") ScalerReport = "cs none";
+            ScalerReport = "cs n" + done + " " + lastRep;
         }
         catch (System.Exception e) { ScalerReport = "cs err " + e.GetType().Name; }
     }
@@ -140,32 +144,32 @@ public static class CuUiFit
         try
         {
             if (SceneManager.GetActiveScene().name != "PreGen") { BackdropReport = "bd skip"; return; }
-            // 放宽查找：原版 MenuBackground 有的层级里父级不是 Canvas，
-            // 之前按"父级必须是 Canvas"过滤会直接漏掉，导致缩放到不了位。
-            RectTransform mb = null;
+            // 关键教训：反导出包里那个容器的名字根本不可靠（上一版按 "MenuBackground"
+            // 找，运行时一个都匹配不到，报告一直是 bd none —— 也就是说缩放代码从来没执行过）。
+            // 改成按结构找：主菜单那几层物件的 sizeDelta 恰好是 2100x1180，
+            // 找到它们，再取它们共同的父级当缩放容器。
             RectTransform[] all = Object.FindObjectsOfType<RectTransform>();
+            RectTransform gauge = null;
+            RectTransform mb = null;
             for (int i = 0; i < all.Length; i++)
             {
                 RectTransform r = all[i];
                 if (r == null) continue;
-                if (r.name != "MenuBackground") continue;
-                mb = r;
+                if (Mathf.Abs(Mathf.Abs(r.sizeDelta.x) - 2100f) > 2f) continue;
+                if (Mathf.Abs(Mathf.Abs(r.sizeDelta.y) - 1180f) > 2f) continue;
+                RectTransform p = r.parent as RectTransform;
+                if (p == null) continue;
+                if (p.GetComponent<Canvas>() != null) continue;   // 直接挂画布上的不当容器
+                gauge = r;
+                mb = p;
                 break;
             }
-            if (mb == null) { BackdropReport = "bd none"; return; }
-
-            // 量尺用 sizeDelta：它是序列化值，布局还没跑的时候 rect 会是 0，
-            // 之前按 rect 匹配就永远匹配不上，最后退化成"不缩放"，所以看着完全没变化。
-            RectTransform gauge = null;
-            for (int i = 0; i < mb.childCount; i++)
+            if (gauge == null || mb == null)
             {
-                RectTransform r = mb.GetChild(i) as RectTransform;
-                if (r == null) continue;
-                if (Mathf.Abs(Mathf.Abs(r.sizeDelta.x) - 2100f) < 2f
-                    && Mathf.Abs(Mathf.Abs(r.sizeDelta.y) - 1180f) < 2f) { gauge = r; break; }
+                BackdropReport = "bd nogauge " + all.Length;
+                return;
             }
-            bool found = gauge != null;
-            if (gauge == null) gauge = mb;
+            bool found = true;
 
             if (!bdBaseSet || bdBaseOwner != mb)
             {
