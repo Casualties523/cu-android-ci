@@ -175,10 +175,16 @@ public static class CuUiFit
             if (rw < 2f || rh < 2f) { rw = Mathf.Abs(gauge.rect.width); rh = Mathf.Abs(gauge.rect.height); }
             if (rw < 2f || rh < 2f) { BackdropReport = "bd w0"; return; }
 
-            Vector3 ls = gauge.lossyScale;
-            float curW = rw * Mathf.Abs(ls.x);
-            float curH = rh * Mathf.Abs(ls.y);
-            if (curW < 2f || curH < 2f) { BackdropReport = "bd ls0"; return; }
+            // 量"屏幕上真实占多少像素"：ScreenSpaceOverlay 画布的世界坐标就是屏幕像素，
+            // GetWorldCorners 得到的宽高已经把 canvas.scaleFactor 算进去了。
+            // 之前用 sizeDelta*lossyScale 量，Overlay 画布的 transform 不反映 scaleFactor，
+            // 于是永远量成 2100x1180、只算出 0.91 的缩小量，看着就跟没改一样。
+            Vector3[] corners = new Vector3[4];
+            gauge.GetWorldCorners(corners);
+            float curW = Mathf.Abs(corners[2].x - corners[0].x);
+            float curH = Mathf.Abs(corners[2].y - corners[0].y);
+            float ls = Mathf.Abs(gauge.lossyScale.x);
+            if (curW < 2f || curH < 2f) { BackdropReport = "bd wc0"; return; }
 
             float sw = Screen.width, sh = Screen.height;
             if (sw < 2 || sh < 2) { BackdropReport = "bd scr0"; return; }
@@ -189,7 +195,7 @@ public static class CuUiFit
             mb.localScale = new Vector3(bdBase.x * s, bdBase.y * s, bdBase.z);
             BackdropReport = (found ? "bd g2100 " : "bd gself ")
                 + Mathf.RoundToInt(curW) + "x" + Mathf.RoundToInt(curH)
-                + " ls" + ls.x.ToString("0.00") + " ->x" + s.ToString("0.000");
+                + " ls" + ls.ToString("0.00") + " ->x" + s.ToString("0.000");
         }
         catch (System.Exception e) { BackdropReport = "bd err " + e.GetType().Name; }
     }

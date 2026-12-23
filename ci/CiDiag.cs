@@ -290,6 +290,7 @@ public class CiDiag : MonoBehaviour
             lines.Add("p0 " + Screen.width + "x" + Screen.height + " orient=" + Screen.orientation
                 + " fps " + Mathf.RoundToInt(1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f)));
             lines.Add("scene " + SceneManager.GetActiveScene().name + "  err " + errCount + "  warn " + warnCount);
+            try { lines.Add(CuUiFit.ScalerReport + "   " + CuUiFit.BackdropReport); } catch { }
             lines.Add(CamLine());
             lines.Add(StatsLine());
             try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
@@ -297,7 +298,6 @@ public class CiDiag : MonoBehaviour
             lines.Add(PlayerLine());
             lines.Add(GenLine());
             try { lines.Add("menu " + CuMainMenu.Report); } catch { }
-            try { lines.Add(CuUiFit.ScalerReport + "   " + CuUiFit.BackdropReport); } catch { }
             int s0 = System.Math.Max(0, entries.Count - 3);
             for (int i2 = s0; i2 < entries.Count; i2++)
             {
@@ -346,7 +346,7 @@ public class CiDiag : MonoBehaviour
 
         int lineH = fs + 3;
         int w = Mathf.RoundToInt(Screen.width * 0.62f);
-        int h = lineH * lines.Count + 12;
+        int h = Mathf.RoundToInt(lineH * lines.Count * 1.6f) + 14;
         int hardMax = Mathf.RoundToInt(Screen.height * 0.56f);
         if (h > hardMax) h = hardMax;
 
