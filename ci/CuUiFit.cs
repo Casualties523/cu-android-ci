@@ -113,16 +113,16 @@ public static class CuUiFit
             {
                 Canvas c = cs[i];
                 if (c == null || !c.isRootCanvas) continue;
+                // 直接接管：反导出包里的 CanvasScaler 常常是空壳/引用断了，
+                // 光改它的参数不会生效（上一轮就是这么白改的）。这里干脆把它关掉，
+                // 自己按"屏幕高 / 1080"给画布定缩放，等价于原版的高度匹配。
                 CanvasScaler sc = c.GetComponent<CanvasScaler>();
-                if (sc == null) sc = c.gameObject.AddComponent<CanvasScaler>();
-                if (sc == null) continue;
-                sc.enabled = true;
-                sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-                sc.referenceResolution = new Vector2(1920f, 1080f);
-                sc.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-                sc.matchWidthOrHeight = 1f;
-                sc.referencePixelsPerUnit = 100f;
+                if (sc != null) sc.enabled = false;
+                float want = Screen.height / 1080f;
+                if (want < 0.2f) want = 0.2f;
+                c.scaleFactor = want;
                 ScalerReport = "cs " + c.name + " sf" + c.scaleFactor.ToString("0.00")
+                    + " want" + want.ToString("0.00")
                     + " " + Mathf.RoundToInt(c.pixelRect.width) + "x" + Mathf.RoundToInt(c.pixelRect.height);
                 break;
             }
