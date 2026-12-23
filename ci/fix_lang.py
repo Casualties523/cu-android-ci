@@ -180,11 +180,84 @@ def patch_locale(root):
     return True
 
 
+GETALL_NEW = r'''public static List<MiniLang> GetAllLanguages()
+	{
+		string version = Application.version;
+		List<MiniLang> list = new List<MiniLang>();
+		// [CI-Lang2] 安卓上 Application.dataPath 在 APK 内，Directory.EnumerateFiles 必然抛异常，
+		// 原来这里一炸，设置页的「语言」页就整页空白。改从打包进 Resources 的 TextAsset 读。
+		UnityEngine.TextAsset[] ciAll = UnityEngine.Resources.LoadAll<UnityEngine.TextAsset>("Lang");
+		if (ciAll != null)
+		{
+			System.Array.Sort(ciAll, delegate(UnityEngine.TextAsset a, UnityEngine.TextAsset b) { return string.Compare(a.name, b.name); });
+			for (int ci = 0; ci < ciAll.Length; ci++)
+			{
+				UnityEngine.TextAsset ciTa = ciAll[ci];
+				if (ciTa == null) continue;
+				string ciName = ciTa.name;
+				if (ciName.EndsWith(".json")) ciName = ciName.Substring(0, ciName.Length - 5);
+				try
+				{
+					Language language = JsonConvert.DeserializeObject<Language>(ciTa.text);
+					list.Add(new MiniLang
+					{
+						name = language.name + " (" + ciName + ")" + ((language.version == version) ? "" : ("<color=\"red\"> (Outdated! " + language.version + "->" + version + ")")),
+						description = language.description,
+						reference = ciName
+					});
+				}
+				catch (Exception ex)
+				{
+					list.Add(new MiniLang
+					{
+						name = "<color=\"red\">Invalid!",
+						description = ex.Message,
+						reference = "error"
+					});
+				}
+			}
+		}
+		if (list.Count == 0)
+		{
+			list.Add(new MiniLang { name = "EN", description = "", reference = "EN" });
+		}
+		return list;
+	}
+
+	'''
+
+
+def patch_getall(root, locale_path=None):
+    """把 GetAllLanguages 的「遍历 dataPath 目录」换成 Resources.LoadAll。
+
+    安卓上 Directory.EnumerateFiles(Application.dataPath + "/Lang/") 会抛
+    DirectoryNotFoundException，异常直接把 SelectTab 打断 → 语言页空白。
+    """
+    p = locale_path or os.path.join(root, "Assets", "Scripts", "Assembly-CSharp", "Locale.cs")
+    if not os.path.exists(p):
+        print("[fix_lang] WARN Locale.cs not found for GetAllLanguages")
+        return False
+    t = read(p)
+    if "[CI-Lang2]" in t:
+        print("[fix_lang] GetAllLanguages already patched")
+        return True
+    a = t.find("public static List<MiniLang> GetAllLanguages()")
+    b = t.find("public static void LoadLanguage()")
+    if a < 0 or b < 0 or b <= a:
+        print("[fix_lang] WARN GetAllLanguages anchor missing")
+        return False
+    t = t[:a] + GETALL_NEW + t[b:]
+    write(p, t)
+    print("[fix_lang] GetAllLanguages patched -> Resources.LoadAll(\"Lang\")")
+    return True
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"
     here = os.path.dirname(os.path.abspath(__file__))
     copy_lang(root, here)
     patch_locale(root)
+    patch_getall(root)
 
 
 if __name__ == "__main__":

@@ -254,6 +254,9 @@ jobs:
       - name: 修复语言包
         run: python ci\fix_lang.py ExportedProject
 
+      - name: 修 unifont 图集引用（中文发暗/错别字/乱码）
+        run: python ci\fix_font.py ExportedProject
+
       - name: 补运行时判空
         run: python ci\fix_guards.py ExportedProject
 
