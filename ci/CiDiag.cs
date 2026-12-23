@@ -297,6 +297,7 @@ public class CiDiag : MonoBehaviour
             lines.Add(PlayerLine());
             lines.Add(GenLine());
             try { lines.Add("menu " + CuMainMenu.Report); } catch { }
+            try { lines.Add(CuUiFit.ScalerReport + "   " + CuUiFit.BackdropReport); } catch { }
             int s0 = System.Math.Max(0, entries.Count - 3);
             for (int i2 = s0; i2 < entries.Count; i2++)
             {

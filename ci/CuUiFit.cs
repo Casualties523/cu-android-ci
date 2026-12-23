@@ -32,6 +32,7 @@ public static class CuUiFit
                 applied = -1f;
             }
             if (Scale <= 0f) Scale = 1f;
+            FixCanvasScaler();
             FixClip();
             FixBackdrop();
             // 默认缩放 1.0 时一根手指都不碰 canvas，避免和游戏自绘的坐标换算
@@ -96,6 +97,40 @@ public static class CuUiFit
     /// 左右各差 120，于是两侧露出底色，看着像"没铺满/失衡"。这里只放大背景这一支，
     /// UI（Logo/文字/按钮）完全不动，避免又变成整体放大。
     /// </summary>
+    public static string ScalerReport = "(cs pending)";
+
+    /// <summary>
+    /// 反导出包里 CanvasScaler 经常整段失效（脚本引用断了就不执行），Canvas 于是按 1 单位=1 像素
+    /// 走默认缩放，整套 UI（含主菜单整幅画）一起被放大 2 倍多。这里把根 Canvas 的缩放模式
+    /// 重新钉成 1920x1080 高度匹配，和原版 PC 一致。
+    /// </summary>
+    public static void FixCanvasScaler()
+    {
+        try
+        {
+            Canvas[] cs = Object.FindObjectsOfType<Canvas>();
+            for (int i = 0; i < cs.Length; i++)
+            {
+                Canvas c = cs[i];
+                if (c == null || !c.isRootCanvas) continue;
+                CanvasScaler sc = c.GetComponent<CanvasScaler>();
+                if (sc == null) sc = c.gameObject.AddComponent<CanvasScaler>();
+                if (sc == null) continue;
+                sc.enabled = true;
+                sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                sc.referenceResolution = new Vector2(1920f, 1080f);
+                sc.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+                sc.matchWidthOrHeight = 1f;
+                sc.referencePixelsPerUnit = 100f;
+                ScalerReport = "cs " + c.name + " sf" + c.scaleFactor.ToString("0.00")
+                    + " " + Mathf.RoundToInt(c.pixelRect.width) + "x" + Mathf.RoundToInt(c.pixelRect.height);
+                break;
+            }
+            if (ScalerReport == "(cs pending)") ScalerReport = "cs none";
+        }
+        catch (System.Exception e) { ScalerReport = "cs err " + e.GetType().Name; }
+    }
+
     public static void FixBackdrop()
     {
         try
@@ -114,20 +149,19 @@ public static class CuUiFit
             }
             if (mb == null) { BackdropReport = "bd none"; return; }
 
-            // 量尺：MenuBackground 里 sizeDelta = 2100x1180 的子级就是整幅画的一层。
-            // 用它的 lossyScale（已含 Canvas scaleFactor 和父链缩放）换算成屏幕像素，
-            // 不管画面是被什么放大的（canvas 缩放 / 残留的旧背景系数 / 父链 scale），
-            // 都能一次缩到完整可见，不再依赖任何猜出来的设计尺寸。
+            // 量尺用 sizeDelta：它是序列化值，布局还没跑的时候 rect 会是 0，
+            // 之前按 rect 匹配就永远匹配不上，最后退化成"不缩放"，所以看着完全没变化。
             RectTransform gauge = null;
             for (int i = 0; i < mb.childCount; i++)
             {
                 RectTransform r = mb.GetChild(i) as RectTransform;
-                if (r == null || !r.gameObject.activeInHierarchy) continue;
-                if (Mathf.Abs(r.rect.width - 2100f) < 2f && Mathf.Abs(r.rect.height - 1180f) < 2f) { gauge = r; break; }
+                if (r == null) continue;
+                if (Mathf.Abs(Mathf.Abs(r.sizeDelta.x) - 2100f) < 2f
+                    && Mathf.Abs(Mathf.Abs(r.sizeDelta.y) - 1180f) < 2f) { gauge = r; break; }
             }
+            bool found = gauge != null;
             if (gauge == null) gauge = mb;
 
-            // 幂等：先复位到初始缩放再测量，避免每次进菜单重复相乘而越缩越小
             if (!bdBaseSet || bdBaseOwner != mb)
             {
                 bdBase = mb.localScale;
@@ -136,22 +170,26 @@ public static class CuUiFit
             }
             mb.localScale = bdBase;
 
-            float rw = gauge.rect.width, rh = gauge.rect.height;
-            if (rw < 1f || rh < 1f) { BackdropReport = "bd w0 " + rw.ToString("0") + "x" + rh.ToString("0"); return; }
+            float rw = Mathf.Abs(gauge.sizeDelta.x);
+            float rh = Mathf.Abs(gauge.sizeDelta.y);
+            if (rw < 2f || rh < 2f) { rw = Mathf.Abs(gauge.rect.width); rh = Mathf.Abs(gauge.rect.height); }
+            if (rw < 2f || rh < 2f) { BackdropReport = "bd w0"; return; }
+
             Vector3 ls = gauge.lossyScale;
-            float curW = Mathf.Abs(rw * ls.x);
-            float curH = Mathf.Abs(rh * ls.y);
-            if (curW < 1f || curH < 1f) { BackdropReport = "bd ls0"; return; }
+            float curW = rw * Mathf.Abs(ls.x);
+            float curH = rh * Mathf.Abs(ls.y);
+            if (curW < 2f || curH < 2f) { BackdropReport = "bd ls0"; return; }
 
             float sw = Screen.width, sh = Screen.height;
             if (sw < 2 || sh < 2) { BackdropReport = "bd scr0"; return; }
 
-            // 等比 contain：整幅画完整可见，宽高都不裁。
+            // 等比 contain
             float s = Mathf.Min(sw / curW, sh / curH);
             s = Mathf.Clamp(s, 0.05f, 4f);
             mb.localScale = new Vector3(bdBase.x * s, bdBase.y * s, bdBase.z);
-            BackdropReport = "bd " + Mathf.RoundToInt(curW) + "x" + Mathf.RoundToInt(curH)
-                + " scr " + sw + "x" + sh + " x" + s.ToString("0.000");
+            BackdropReport = (found ? "bd g2100 " : "bd gself ")
+                + Mathf.RoundToInt(curW) + "x" + Mathf.RoundToInt(curH)
+                + " ls" + ls.x.ToString("0.00") + " ->x" + s.ToString("0.000");
         }
         catch (System.Exception e) { BackdropReport = "bd err " + e.GetType().Name; }
     }
