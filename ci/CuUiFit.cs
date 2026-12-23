@@ -33,6 +33,7 @@ public static class CuUiFit
             }
             if (Scale <= 0f) Scale = 1f;
             FixClip();
+            FixBackdrop();
             // 默认缩放 1.0 时一根手指都不碰 canvas，避免和游戏自绘的坐标换算
             // （GlobalDark.uiScale / PlayerCamera.uiScale）打架
             bool restore = Mathf.Abs(Scale - 1f) < 0.001f;
@@ -60,6 +61,44 @@ public static class CuUiFit
         Scale = Mathf.Clamp(Scale + delta, 0.90f, 1.20f);
         applied = -1f;
         Apply();
+    }
+
+
+    public static string BackdropReport = "(bd pending)";
+
+    /// <summary>
+    /// 主菜单的背景画（MenuBackground）是按 16:9 画的，宽 2100 逻辑像素；21:9 屏的逻辑宽是 2340，
+    /// 左右各差 120，于是两侧露出底色，看着像"没铺满/失衡"。这里只放大背景这一支，
+    /// UI（Logo/文字/按钮）完全不动，避免又变成整体放大。
+    /// </summary>
+    public static void FixBackdrop()
+    {
+        try
+        {
+            RectTransform mb = null;
+            RectTransform[] all = Object.FindObjectsOfType<RectTransform>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                RectTransform r = all[i];
+                if (r == null) continue;
+                if (r.name != "MenuBackground") continue;
+                if (r.parent == null || r.parent.GetComponent<Canvas>() == null) continue;
+                mb = r;
+                break;
+            }
+            if (mb == null) { BackdropReport = "bd none"; return; }
+            Canvas c = mb.parent.GetComponent<Canvas>();
+            float sf = (c != null && c.scaleFactor > 0.0001f) ? c.scaleFactor : 1f;
+            float logW = Screen.width / sf;
+            float bw = mb.rect.width;
+            if (bw <= 1f) { BackdropReport = "bd w0"; return; }
+            float need = logW / bw;
+            if (need < 1.001f) { BackdropReport = "bd ok"; return; }
+            need = Mathf.Min(need * 1.02f, 1.6f);
+            mb.localScale = new Vector3(need, need, 1f);
+            BackdropReport = "bd x" + need.ToString("0.00");
+        }
+        catch (System.Exception e) { BackdropReport = "bd err " + e.GetType().Name; }
     }
 
     public static string ClipReport = "(clip pending)";

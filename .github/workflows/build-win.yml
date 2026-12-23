@@ -256,6 +256,9 @@ jobs:
       - name: 补运行时判空
         run: python ci\fix_guards.py ExportedProject
 
+      - name: 补世界尺寸兜底（反导出丢字段）
+        run: python ci\fix_worldsize.py ExportedProject
+
       - name: 装入签名模组（mods 目录）
         run: |
           python ci\fix_mods.py ExportedProject

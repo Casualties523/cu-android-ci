@@ -144,6 +144,22 @@ public class CiDiag : MonoBehaviour
         catch (System.Exception e) { return "play err " + e.GetType().Name; }
     }
 
+
+    /// <summary>世界生成阶段：loadingText 停在哪个 key、遮罩是否还在，用来判断"进不去"卡在哪一步。</summary>
+    private static string GenLine()
+    {
+        try
+        {
+            WorldGeneration w = WorldGeneration.world;
+            if (w == null) return "gen -";
+            string t = w.loadingText != null ? w.loadingText.text : "?";
+            if (t != null && t.Length > 46) t = t.Substring(0, 46);
+            string lo = w.loadingObject != null ? (w.loadingObject.activeSelf ? "on" : "off") : "?";
+            return "gen load=" + lo + " gen=" + (w.generatingWorld ? 1 : 0) + " text=" + t;
+        }
+        catch (System.Exception e) { return "gen err " + e.GetType().Name; }
+    }
+
     /// <summary>guard 只记一次，避免每帧刷屏。</summary>
     private static readonly HashSet<string> guardSeen = new HashSet<string>();
 
@@ -159,6 +175,7 @@ public class CiDiag : MonoBehaviour
         catch { }
     }
 
+    private static int page;
     private static string uiLine = "(ui snapshot pending)";
     private static float uiNext;
 
@@ -259,36 +276,56 @@ public class CiDiag : MonoBehaviour
         GUI.skin.label.wordWrap = true;
 
         List<string> lines = new List<string>();
-        lines.Add("screen " + Screen.width + "x" + Screen.height + "  res "
-            + Screen.currentResolution.width + "x" + Screen.currentResolution.height
-            + "  orient=" + Screen.orientation + "  fps " + Mathf.RoundToInt(1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f)));
-        lines.Add("scene " + SceneManager.GetActiveScene().name + "  err " + errCount + "  warn " + warnCount);
-        lines.Add(CamLine());
-        lines.Add(StatsLine());
-        try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
-        try { lines.Add(CuMods.Detail().TrimStart('\n')); } catch { }
-        lines.Add("lang " + LangSource);
-        lines.Add(PlayerLine());
-        lines.Add("--- ui --- scale " + CuUiFit.Scale.ToString("0.00") + "  " + CuUiFit.ClipReport + "  " + CuWindow.Report + uiLine);
-        lines.Add("--- last errors (3-finger tap to hide) ---");
-
-        int start = System.Math.Max(0, entries.Count - 8);
-        for (int i = start; i < entries.Count; i++)
+        if (page == 0)
         {
-            Entry e = entries[i];
-            lines.Add("[" + e.type + "] " + e.msg);
-            if (!string.IsNullOrEmpty(e.stack))
+            lines.Add("p0 " + Screen.width + "x" + Screen.height + " orient=" + Screen.orientation
+                + " fps " + Mathf.RoundToInt(1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f)));
+            lines.Add("scene " + SceneManager.GetActiveScene().name + "  err " + errCount + "  warn " + warnCount);
+            lines.Add(CamLine());
+            lines.Add(StatsLine());
+            try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
+            lines.Add("lang " + LangSource);
+            lines.Add(PlayerLine());
+            lines.Add(GenLine());
+            int s0 = System.Math.Max(0, entries.Count - 3);
+            for (int i2 = s0; i2 < entries.Count; i2++)
             {
-                string st = e.stack.Trim();
-                if (st.Length > 120) st = st.Substring(0, 120);
-                if (st.Length > 0) lines.Add("    " + st);
+                Entry e = entries[i2];
+                string m = e.msg ?? "";
+                if (m.Length > 70) m = m.Substring(0, 70);
+                lines.Add("[" + e.type + "] " + m);
+            }
+        }
+        else if (page == 1)
+        {
+            lines.Add("p1 ui  scale " + CuUiFit.Scale.ToString("0.00") + "  " + CuUiFit.ClipReport + "  " + CuWindow.Report);
+            string u = uiLine ?? "";
+            string[] parts = u.Split('\n');
+            for (int i2 = 0; i2 < parts.Length && i2 < 14; i2++)
+            {
+                if (parts[i2].Trim().Length > 0) lines.Add(parts[i2].Trim());
+            }
+        }
+        else
+        {
+            lines.Add("p2 errors  err " + errCount + "  warn " + warnCount);
+            int s0 = System.Math.Max(0, entries.Count - 14);
+            for (int i2 = s0; i2 < entries.Count; i2++)
+            {
+                Entry e = entries[i2];
+                string m = e.msg ?? "";
+                if (m.Length > 64) m = m.Substring(0, 64);
+                lines.Add("[" + e.type + "] " + m);
+                string st = (e.stack ?? "").Trim().Replace('\n', ' ');
+                if (st.Length > 64) st = st.Substring(0, 64);
+                if (st.Length > 0) lines.Add("   " + st);
             }
         }
 
         int lineH = fs + 3;
-        int w = Mathf.RoundToInt(Screen.width * 0.86f);
+        int w = Mathf.RoundToInt(Screen.width * 0.62f);
         int h = lineH * lines.Count + 12;
-        int hardMax = Screen.height - 110;
+        int hardMax = Mathf.RoundToInt(Screen.height * 0.56f);
         if (h > hardMax) h = hardMax;
 
         GUI.color = new Color(0f, 0f, 0f, 0.66f);
@@ -312,6 +349,7 @@ public class CiDiag : MonoBehaviour
         if (by + bh > Screen.height - 4) by = Screen.height - bh - 4;
         if (GUI.Button(new Rect(8, by, bw, bh), "UI -")) { try { CuUiFit.Nudge(-0.02f); uiNext = 0f; } catch { } }
         if (GUI.Button(new Rect(8 + bw + 8, by, bw, bh), "UI +")) { try { CuUiFit.Nudge(0.02f); uiNext = 0f; } catch { } }
-        GUI.Label(new Rect(8 + (bw + 8) * 2, by + 2, bw * 3, bh), "uiScale=" + CuUiFit.Scale.ToString("0.00"));
+        if (GUI.Button(new Rect(8 + (bw + 8) * 2, by, bw, bh), "PG " + page)) { page = (page + 1) % 3; }
+        GUI.Label(new Rect(8 + (bw + 8) * 3, by + 2, bw * 3, bh), "uiScale=" + CuUiFit.Scale.ToString("0.00") + " p" + page);
     }
 }
