@@ -72,7 +72,7 @@ public static class CuUiFit
     {
         get
         {
-            if (bgScale < 0f) bgScale = PlayerPrefs.GetFloat("cu_bgscale", 0.75f);
+            if (bgScale < 0f) { bgScale = 1.0f; PlayerPrefs.DeleteKey("cu_bgscale"); }
             return bgScale;
         }
         set
@@ -114,23 +114,51 @@ public static class CuUiFit
             }
             if (mb == null) { BackdropReport = "bd none"; return; }
 
-            float cw = mb.rect.width;
-            float ch = mb.rect.height;
-            if (cw <= 1f || ch <= 1f) { BackdropReport = "bd w0 " + cw.ToString("0") + "x" + ch.ToString("0"); return; }
+            // 量尺：MenuBackground 里 sizeDelta = 2100x1180 的子级就是整幅画的一层。
+            // 用它的 lossyScale（已含 Canvas scaleFactor 和父链缩放）换算成屏幕像素，
+            // 不管画面是被什么放大的（canvas 缩放 / 残留的旧背景系数 / 父链 scale），
+            // 都能一次缩到完整可见，不再依赖任何猜出来的设计尺寸。
+            RectTransform gauge = null;
+            for (int i = 0; i < mb.childCount; i++)
+            {
+                RectTransform r = mb.GetChild(i) as RectTransform;
+                if (r == null || !r.gameObject.activeInHierarchy) continue;
+                if (Mathf.Abs(r.rect.width - 2100f) < 2f && Mathf.Abs(r.rect.height - 1180f) < 2f) { gauge = r; break; }
+            }
+            if (gauge == null) gauge = mb;
 
-            // 原版主菜单是一整幅 2100x1180 的等比像素画，子级只是分层，
-            // 所以设计尺寸直接钉死，不再从子级里猜（分块时猜出来的值会偏小）。
-            const float bw = 2100f, bh = 1180f;
+            // 幂等：先复位到初始缩放再测量，避免每次进菜单重复相乘而越缩越小
+            if (!bdBaseSet || bdBaseOwner != mb)
+            {
+                bdBase = mb.localScale;
+                bdBaseSet = true;
+                bdBaseOwner = mb;
+            }
+            mb.localScale = bdBase;
+
+            float rw = gauge.rect.width, rh = gauge.rect.height;
+            if (rw < 1f || rh < 1f) { BackdropReport = "bd w0 " + rw.ToString("0") + "x" + rh.ToString("0"); return; }
+            Vector3 ls = gauge.lossyScale;
+            float curW = Mathf.Abs(rw * ls.x);
+            float curH = Mathf.Abs(rh * ls.y);
+            if (curW < 1f || curH < 1f) { BackdropReport = "bd ls0"; return; }
+
+            float sw = Screen.width, sh = Screen.height;
+            if (sw < 2 || sh < 2) { BackdropReport = "bd scr0"; return; }
 
             // 等比 contain：整幅画完整可见，宽高都不裁。
-            float sc = Mathf.Min(cw / bw, ch / bh);
-            sc = Mathf.Clamp(sc, 0.2f, 2.0f);
-            mb.localScale = new Vector3(sc, sc, 1f);
-            BackdropReport = "bd " + Mathf.RoundToInt(cw) + "x" + Mathf.RoundToInt(ch)
-                + " / " + (int)bw + "x" + (int)bh + " x" + sc.ToString("0.000");
+            float s = Mathf.Min(sw / curW, sh / curH);
+            s = Mathf.Clamp(s, 0.05f, 4f);
+            mb.localScale = new Vector3(bdBase.x * s, bdBase.y * s, bdBase.z);
+            BackdropReport = "bd " + Mathf.RoundToInt(curW) + "x" + Mathf.RoundToInt(curH)
+                + " scr " + sw + "x" + sh + " x" + s.ToString("0.000");
         }
         catch (System.Exception e) { BackdropReport = "bd err " + e.GetType().Name; }
     }
+
+    private static Vector3 bdBase;
+    private static bool bdBaseSet;
+    private static RectTransform bdBaseOwner;
 
     public static string ClipReport = "(clip pending)";
 
