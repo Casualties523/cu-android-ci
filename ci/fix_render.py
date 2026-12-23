@@ -87,6 +87,7 @@ SH_SPRITE = r'''Shader "%(NAME)s"
                 float4 pos   : SV_POSITION;
                 fixed4 color : COLOR;
                 float2 uv    : TEXCOORD0;
+                float4 scr   : TEXCOORD1;
             };
 
             sampler2D _MainTex;
@@ -100,14 +101,24 @@ SH_SPRITE = r'''Shader "%(NAME)s"
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv;
+                o.scr = ComputeScreenPos(o.pos);
                 o.color = v.color * _Color * _RendererColor;
                 return o;
             }
 
             fixed4 frag (v2f i) : SV_Target
             {
-                fixed4 c = (_HasGraphTex > 0.5) ? tex2D(_GraphTex, i.uv) : tex2D(_MainTex, i.uv);
+                fixed4 c = tex2D(_MainTex, i.uv);
                 c *= i.color;
+                // ---- 观感补偿：原版靠 URP 后处理（Volume 的颗粒/暗角/色差）出氛围，
+                // 后处理 shader 反导出后是空壳，画面就变成"全平全亮"。这里在像素着色里
+                // 按屏幕坐标补一层克制的暗角 + 细颗粒，等价于把丢失的后处理挪进精灵着色。
+                // 只影响世界里的 SpriteRenderer（UI 走 Unity 内置 UI/Default，不受影响）。
+                float2 suv = i.scr.xy / max(i.scr.w, 1e-5);
+                float2 dv = suv - 0.5;
+                float vig = saturate(1.0 - dot(dv, dv) * 1.30);      // 中心 1.0，四角约 0.68
+                float n = frac(sin(dot(floor(suv * _ScreenParams.xy), float2(12.9898, 78.233))) * 43758.5453);
+                c.rgb *= (0.92 + (n - 0.5) * 0.075) * lerp(0.70, 1.0, vig);
                 return c;
             }
             ENDCG
@@ -459,6 +470,14 @@ def pick_template(name):
         return "blit", SH_BLIT
     if "blit" in n or "sampling" in n:
         return "blit", SH_BLIT
+    # Shader Graph 里有一批是全屏后处理（色差眩晕、受击屏幕、加分闪屏、淡入淡出…），
+    # 它们不是精灵，按精灵模板走会用精灵的透明混合去盖整屏 → 画面发灰/发花。
+    # 这类统一按直通 blit，等于不改变画面。
+    if name.startswith("Shader Graphs/"):
+        for kw in ("screen", "aberration", "bonuspass", "post", "fade", "overlay",
+                   "glitch", "vignette", "grain", "blur", "distort", "warp"):
+            if kw in n:
+                return "blit", SH_BLIT
     return "sprite", SH_SPRITE
 
 
