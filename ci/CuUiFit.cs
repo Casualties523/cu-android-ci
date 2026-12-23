@@ -180,7 +180,27 @@ public static class CuUiFit
                 fixedCount++;
                 if (bad.Length < 70) bad.Append(sn).Append(' ');
             }
-            ClipReport = "fixed " + fixedCount + (bad.Length > 0 ? "[" + bad.ToString().TrimEnd() + "]" : "");
+            // 软裁剪（RectMask2D 的 _ClipRect）在这套反导出包里实测会漏出边框：
+            // 设置页滑块伸到面板外、文字压在底栏上。这里叠一层 stencil 硬遮罩兜底——
+            // 同一对象上已有 Image 时加 Mask 并关掉 RectMask2D，避免两套裁剪打架。
+            int swapped = 0;
+            RectMask2D[] rms = Object.FindObjectsOfType<RectMask2D>(true);
+            for (int i = 0; i < rms.Length; i++)
+            {
+                RectMask2D rm = rms[i];
+                if (rm == null) continue;
+                GameObject go = rm.gameObject;
+                if (go.GetComponent<Mask>() != null) { rm.enabled = false; continue; }
+                Image img = go.GetComponent<Image>();
+                if (img == null) continue;
+                Material im = img.material;
+                if (im != null && im.shader != null && !im.HasProperty("_Stencil")) img.material = null;
+                Mask mk = go.AddComponent<Mask>();
+                mk.showMaskGraphic = false;
+                rm.enabled = false;
+                swapped++;
+            }
+            ClipReport = "fixed " + fixedCount + " mask " + swapped + (bad.Length > 0 ? "[" + bad.ToString().TrimEnd() + "]" : "");
         }
         catch (System.Exception e)
         {

@@ -363,16 +363,15 @@ public class CiDiag : MonoBehaviour
         GUILayout.EndArea();
         GUI.EndGroup();
 
-        // UI 缩放现场调节：觉得字小就 UI+，太大就 UI-
-        int bh = fs + 12;
-        int bw = Mathf.RoundToInt(Screen.width * 0.075f);
-        int by = 8 + h + 8;
+        // 不再挂 UI±/BG± 那排调节按钮：游戏里用不上，还挡画面。
+        // 只留一条窄状态行，点一下循环翻页（p0/p1/p2）。
+        int bh = fs + 10;
+        int by = 8 + h + 6;
         if (by + bh > Screen.height - 4) by = Screen.height - bh - 4;
-        if (GUI.Button(new Rect(8, by, bw, bh), "UI -")) { try { CuUiFit.Nudge(-0.02f); uiNext = 0f; } catch { } }
-        if (GUI.Button(new Rect(8 + bw + 8, by, bw, bh), "UI +")) { try { CuUiFit.Nudge(0.02f); uiNext = 0f; } catch { } }
-        if (GUI.Button(new Rect(8 + (bw + 8) * 2, by, bw, bh), "PG " + page)) { page = (page + 1) % 3; }
-        if (GUI.Button(new Rect(8 + (bw + 8) * 3, by, bw, bh), "BG -")) { try { CuUiFit.BgNudge(-0.05f); uiNext = 0f; } catch { } }
-        if (GUI.Button(new Rect(8 + (bw + 8) * 4, by, bw, bh), "BG +")) { try { CuUiFit.BgNudge(0.05f); uiNext = 0f; } catch { } }
-        GUI.Label(new Rect(8 + (bw + 8) * 5, by + 2, bw * 3, bh), "uiScale=" + CuUiFit.Scale.ToString("0.00") + " bg=" + CuUiFit.BgScale.ToString("0.00") + " p" + page);
+        string tab = "p" + page + "/2   ui " + CuUiFit.Scale.ToString("0.00") + "   bg " + CuUiFit.BgScale.ToString("0.00");
+        if (GUI.Button(new Rect(8, by, Screen.width * 0.30f, bh), tab))
+        {
+            page = (page + 1) % 3;
+        }
     }
 }
