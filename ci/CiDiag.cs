@@ -89,7 +89,7 @@ public class CiDiag : MonoBehaviour
         Application.logMessageReceived += OnLog;
         ForceLandscapeResolution();
         InvokeRepeating(nameof(RetryLandscape), 0.2f, 0.5f);
-        try { CuUiFit.Apply(); CuWindow.Install(); } catch { }
+        try { CuUiFit.Apply(); CuWindow.Install(); CuMainMenu.Install(); } catch { }
     }
 
     private void OnDestroy()
@@ -304,7 +304,7 @@ public class CiDiag : MonoBehaviour
         }
         else if (page == 1)
         {
-            lines.Add("p1 ui  scale " + CuUiFit.Scale.ToString("0.00") + "  " + CuUiFit.ClipReport + "  " + CuWindow.Report);
+            lines.Add("p1 ui  scale " + CuUiFit.Scale.ToString("0.00") + "  " + CuUiFit.ClipReport + "  " + CuWindow.Report + "  " + CuMainMenu.Report);
             if (badMats.Count > 0)
             {
                 lines.Add("badMat " + badMats.Count);

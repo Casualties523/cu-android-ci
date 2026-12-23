@@ -232,6 +232,7 @@ jobs:
           Copy-Item ci\CiDiag.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CiDiag.cs -Force
           Copy-Item ci\CuUiFit.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuUiFit.cs -Force
           Copy-Item ci\CuWindow.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuWindow.cs -Force
+          Copy-Item ci\CuMainMenu.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuMainMenu.cs -Force
           Copy-Item ci\CuCursor.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuCursor.cs -Force
           Copy-Item ci\CuMods.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuMods.cs -Force
           Copy-Item ci\CuModCrypto.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModCrypto.cs -Force
