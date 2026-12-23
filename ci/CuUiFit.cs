@@ -109,7 +109,14 @@ public static class CuUiFit
     {
         try
         {
-            Canvas[] cs = Object.FindObjectsOfType<Canvas>();
+            List<Canvas> csList = new List<Canvas>();
+            GameObject[] cRoots = SceneManager.GetActiveScene().GetRootGameObjects();
+            for (int ri = 0; ri < cRoots.Length; ri++)
+            {
+                if (cRoots[ri] == null) continue;
+                csList.AddRange(cRoots[ri].GetComponentsInChildren<Canvas>(true));
+            }
+            Canvas[] cs = csList.ToArray();
             int done = 0;
             string lastRep = "none";
             for (int i = 0; i < cs.Length; i++)
@@ -139,6 +146,25 @@ public static class CuUiFit
         catch (System.Exception e) { ScalerReport = "cs err " + e.GetType().Name; }
     }
 
+    /// <summary>
+    /// 从场景根往下把整棵树的 RectTransform 都拿全（includeInactive）。
+    /// Object.FindObjectsOfType 只会给到当前处于激活状态的对象，
+    /// 主菜单的很多层在开场/切页时是被 SetActive(false) 的，用它找就会漏，
+    /// 上一版报告 bd none 就是这么来的。
+    /// </summary>
+    private static RectTransform[] AllRects()
+    {
+        List<RectTransform> list = new List<RectTransform>();
+        UnityEngine.SceneManagement.Scene scn = SceneManager.GetActiveScene();
+        GameObject[] roots = scn.GetRootGameObjects();
+        for (int i = 0; i < roots.Length; i++)
+        {
+            if (roots[i] == null) continue;
+            list.AddRange(roots[i].GetComponentsInChildren<RectTransform>(true));
+        }
+        return list.ToArray();
+    }
+
     public static void FixBackdrop()
     {
         try
@@ -148,7 +174,7 @@ public static class CuUiFit
             // 找，运行时一个都匹配不到，报告一直是 bd none —— 也就是说缩放代码从来没执行过）。
             // 改成按结构找：主菜单那几层物件的 sizeDelta 恰好是 2100x1180，
             // 找到它们，再取它们共同的父级当缩放容器。
-            RectTransform[] all = Object.FindObjectsOfType<RectTransform>();
+            RectTransform[] all = AllRects();
             RectTransform gauge = null;
             RectTransform mb = null;
             for (int i = 0; i < all.Length; i++)
