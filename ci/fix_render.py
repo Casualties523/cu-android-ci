@@ -408,6 +408,39 @@ SH_ERROR = r'''Shader "%(NAME)s"
 '''
 
 
+SH_NEUTRAL = r'''Shader "%(NAME)s"
+{
+    Properties { _MainTex ("Tex", 2D) = "white" {} }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "RenderType"="Transparent" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        ZTest Always
+        // 关键：乘法混合 + 输出纯白 = 屏幕像素原样保留。
+        // 2D 光照/阴影这层如果整屏覆盖，效果等价于「该 pass 不存在」，
+        // 也就是最亮、最安全的兜底；绝不能是 Blend One Zero（会整屏刷白）。
+        Blend DstColor Zero
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+            struct appdata_t { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; };
+            v2f vert (appdata_t v) { v2f o; o.pos = UnityObjectToClipPos(v.vertex); return o; }
+            fixed4 frag (v2f i) : SV_Target { return fixed4(1,1,1,1); }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
+
 def pick_template(name):
     n = name.lower()
     if "textmeshpro" in n:
@@ -417,7 +450,10 @@ def pick_template(name):
     if "fallbackerror" in n:
         return "error", SH_ERROR
     if "light2d" in n or "shadow" in n:
-        return "white", SH_WHITE
+        # 曾经的 SH_WHITE 是 Blend One Zero —— 2D 光照 pass 整屏覆盖后
+        # 把整个游戏画面刷成纯白（r34 截图 3 的大面积白/浅灰）。
+        # 换成乘法中性白：屏幕原样保留，只是没有光照明暗。
+        return "neutral", SH_NEUTRAL
     # Hidden/ 前缀基本都是 URP 内部全屏 blit / 后处理 pass，统一按拷贝 pass 处理
     if name.startswith("Hidden/"):
         return "blit", SH_BLIT
@@ -924,6 +960,27 @@ def install_cursor_texture():
     log("cursor texture installed: Assets/Resources/ci_cursor.png")
 
 
+def disable_hdr():
+    """关掉 URP 的 HDR。
+
+    r34 上机日志每帧都在刷
+    `[Error] Local keyword BLT_DECODE_HDR doesn't exist in the shader`：
+    ShaderGraph 反导出后 Blitter/UberPost 的 HDR 变体被 strip 掉了，
+    后处理仍按 HDR 纹理解码 → 游戏内整屏过曝发白（截图 3 的大面积白/浅灰）。
+    HDR 关掉后 Blit 不再走解码分支，画面恢复正常的 LDR 直出。
+    """
+    fixed = []
+    for p in glob.glob(os.path.join(ROOT, "Assets", "**", "*.asset"), recursive=True):
+        t = read(p)
+        if "m_SupportsHDR:" not in t:
+            continue
+        n = re.sub(r"m_SupportsHDR: \d+", "m_SupportsHDR: 0", t)
+        if n != t:
+            write(p, n)
+            fixed.append(os.path.relpath(p, ROOT))
+    log("HDR disabled: %s" % (fixed or "未找到 URP asset"))
+
+
 def main():
     if not os.path.isdir(ROOT):
         print("project dir not found: " + ROOT)
@@ -936,6 +993,7 @@ def main():
     install_cursor_texture()
     always_include()
     orientation_fix()
+    disable_hdr()
     repair_missing_atlas_refs()
     install_android_manifest()
     print("\n===== fix_render summary =====")
