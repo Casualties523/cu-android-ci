@@ -309,6 +309,7 @@ public class CiDiag : MonoBehaviour
         else if (page == 1)
         {
             lines.Add("p1 ui  scale " + CuUiFit.Scale.ToString("0.00") + "  " + CuUiFit.ClipReport + "  " + CuWindow.Report + "  " + CuMainMenu.Report);
+            try { lines.Add(CuUiFit.BackdropReport); } catch { }
             if (badMats.Count > 0)
             {
                 lines.Add("badMat " + badMats.Count);

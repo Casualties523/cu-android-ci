@@ -87,16 +87,30 @@ public static class CuUiFit
                 break;
             }
             if (mb == null) { BackdropReport = "bd none"; return; }
-            Canvas c = mb.parent.GetComponent<Canvas>();
-            float sf = (c != null && c.scaleFactor > 0.0001f) ? c.scaleFactor : 1f;
-            float logW = Screen.width / sf;
-            float bw = mb.rect.width;
-            if (bw <= 1f) { BackdropReport = "bd w0"; return; }
-            float need = logW / bw;
-            if (need < 1.001f) { BackdropReport = "bd ok"; return; }
-            need = Mathf.Min(need * 1.02f, 1.6f);
-            mb.localScale = new Vector3(need, need, 1f);
-            BackdropReport = "bd x" + need.ToString("0.00");
+
+            float cw = mb.rect.width;
+            float ch = mb.rect.height;
+            if (cw <= 1f || ch <= 1f) { BackdropReport = "bd w0"; return; }
+
+            // 设计尺寸取子级里最大的一块：原版主菜单是一整幅等比像素画，
+            // 各层 RT 尺寸就是这张画的设计分辨率。
+            float bw = 0f, bh = 0f;
+            for (int i = 0; i < mb.childCount; i++)
+            {
+                RectTransform r = mb.GetChild(i) as RectTransform;
+                if (r == null) continue;
+                if (r.rect.width > bw) { bw = r.rect.width; bh = r.rect.height; }
+            }
+            if (bw < 1f || bh < 1f) { BackdropReport = "bd nosub"; return; }
+
+            // 等比 contain：整幅画完整可见，宽高都不会被裁掉。
+            float sc = Mathf.Min(cw / bw, ch / bh);
+            sc = Mathf.Clamp(sc, 0.55f, 1.0f);
+            if (Mathf.Abs(mb.localScale.x - sc) > 0.002f)
+                mb.localScale = new Vector3(sc, sc, 1f);
+            BackdropReport = "bd " + Mathf.RoundToInt(bw) + "x" + Mathf.RoundToInt(bh)
+                + " in " + Mathf.RoundToInt(cw) + "x" + Mathf.RoundToInt(ch)
+                + " x" + sc.ToString("0.000");
         }
         catch (System.Exception e) { BackdropReport = "bd err " + e.GetType().Name; }
     }

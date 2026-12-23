@@ -46,11 +46,8 @@ public static class CuMainMenu
 
             // 6.6.0 的观感是「画面居中留边 + 左侧一列规整按钮」，这里照这个来：
             // 背景缩到 0.85 居中，四周露黑，不再整幅像素画顶满屏幕。
-            // 只动 localScale、保留 stretch 锚点：CuUiFit.FixBackdrop 靠 rect.width 判断
-            // 是否需要放大，改了 sizeDelta 会跟它打架。stretch + 0.85 同样得到居中留边。
-            var mbRt = mb.GetComponent<RectTransform>();
-            mbRt.pivot = new Vector2(0.5f, 0.5f);
-            mbRt.localScale = new Vector3(0.85f, 0.85f, 1f);
+            // 背景的等比缩放统一由 CuUiFit.FixBackdrop 按 contain 算，这里不再插手，
+            // 免得两处各写一个 scale 互相覆盖。
 
             root = new GameObject("CuMainMenu", typeof(RectTransform));
             var rootRt = root.GetComponent<RectTransform>();
