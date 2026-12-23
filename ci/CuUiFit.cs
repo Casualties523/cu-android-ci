@@ -31,13 +31,12 @@ public static class CuUiFit
                 insetDone.Clear();
                 applied = -1f;
             }
-            if (Scale <= 0f)
-            {
-                float aspect = (float)Screen.width / Mathf.Max(1f, (float)Screen.height);
-                Scale = aspect <= 1.80f ? 1f : Mathf.Clamp(1f + (aspect - 1.80f) * 0.22f, 1f, 1.08f);
-            }
+            if (Scale <= 0f) Scale = 1f;
             FixClip();
-            if (Mathf.Abs(applied - Scale) < 0.001f) return;
+            // 默认缩放 1.0 时一根手指都不碰 canvas，避免和游戏自绘的坐标换算
+            // （GlobalDark.uiScale / PlayerCamera.uiScale）打架
+            bool restore = Mathf.Abs(Scale - 1f) < 0.001f;
+            if (!restore && Mathf.Abs(applied - Scale) < 0.001f) return;
             applied = Scale;
 
             CanvasScaler[] scs = Object.FindObjectsOfType<CanvasScaler>();
@@ -51,7 +50,6 @@ public static class CuUiFit
                 if (s.matchWidthOrHeight < 0.5f) continue;
                 s.referenceResolution = new Vector2(1920f, 1080f / Scale);
             }
-            PushEdgeInsets();
         }
         catch { }
     }

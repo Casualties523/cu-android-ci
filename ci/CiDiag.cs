@@ -129,6 +129,21 @@ public class CiDiag : MonoBehaviour
         }
     }
 
+
+    private static string PlayerLine()
+    {
+        try
+        {
+            PlayerCamera pc = PlayerCamera.main;
+            if (pc == null) return "play -";
+            string b = pc.body != null ? "body ok" : "body NULL";
+            string f = FluidManager.main != null ? "fluid ok" : "fluid NULL";
+            Vector3 pos = pc.transform.position;
+            return "play " + b + " " + f + " " + pos.x.ToString("0") + "," + pos.y.ToString("0");
+        }
+        catch (System.Exception e) { return "play err " + e.GetType().Name; }
+    }
+
     /// <summary>guard 只记一次，避免每帧刷屏。</summary>
     private static readonly HashSet<string> guardSeen = new HashSet<string>();
 
@@ -253,6 +268,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
         try { lines.Add(CuMods.Detail().TrimStart('\n')); } catch { }
         lines.Add("lang " + LangSource);
+        lines.Add(PlayerLine());
         lines.Add("--- ui --- scale " + CuUiFit.Scale.ToString("0.00") + "  " + CuUiFit.ClipReport + uiLine);
         lines.Add("--- last errors (3-finger tap to hide) ---");
 
