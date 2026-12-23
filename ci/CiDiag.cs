@@ -89,7 +89,9 @@ public class CiDiag : MonoBehaviour
         Application.logMessageReceived += OnLog;
         ForceLandscapeResolution();
         InvokeRepeating(nameof(RetryLandscape), 0.2f, 0.5f);
-        try { CuUiFit.Apply(); CuWindow.Install(); CuMainMenu.Install(); } catch { }
+        try { CuUiFit.Apply(); } catch { }
+        try { CuWindow.Install(); } catch { }
+        try { CuMainMenu.Install(); } catch { }
     }
 
     private void OnDestroy()
@@ -125,6 +127,7 @@ public class CiDiag : MonoBehaviour
         {
             uiNext = Time.unscaledTime + 3f;
             try { CuUiFit.Apply(); } catch { }
+            try { CuMainMenu.Install(); } catch { }
             if (show) RefreshUiSnapshot();
         }
     }
@@ -293,6 +296,7 @@ public class CiDiag : MonoBehaviour
             lines.Add("lang " + LangSource);
             lines.Add(PlayerLine());
             lines.Add(GenLine());
+            try { lines.Add("menu " + CuMainMenu.Report); } catch { }
             int s0 = System.Math.Max(0, entries.Count - 3);
             for (int i2 = s0; i2 < entries.Count; i2++)
             {
