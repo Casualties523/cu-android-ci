@@ -169,6 +169,14 @@ public static class CuUiFit
                 bdBaseOwner = mb;
             }
             mb.localScale = bdBase;
+            // 上一帧给贴图层做的反向补偿先还原，保证量尺和幂等
+            for (int i = 0; i < mb.childCount; i++)
+            {
+                RectTransform r0 = mb.GetChild(i) as RectTransform;
+                if (r0 == null) continue;
+                if (Mathf.Abs(r0.anchorMin.x - r0.anchorMax.x) < 0.5f) continue;
+                r0.localScale = Vector3.one;
+            }
 
             float rw = Mathf.Abs(gauge.sizeDelta.x);
             float rh = Mathf.Abs(gauge.sizeDelta.y);
@@ -193,6 +201,23 @@ public static class CuUiFit
             float s = Mathf.Min(sw / curW, sh / curH);
             s = Mathf.Clamp(s, 0.05f, 4f);
             mb.localScale = new Vector3(bdBase.x * s, bdBase.y * s, bdBase.z);
+
+            // 主菜单是"三层叠一起"的结构：
+            //   ① 贴图层（Sky/云/山/洞/地板/Overlay，全部是 stretch 到父级铺满的）——要一直铺满屏幕
+            //   ② 物件层（睡袋/MP3/收音机/实验台/胶囊，2100x1180 固定尺寸）——上面挂着隐形可点击热区
+            //   ③ 相机层（清屏底色）
+            // 整块 MenuBackground 缩到 s 以后，物件和热区会一起缩、对齐关系不变；
+            // 但贴图层也跟着缩就会在四周露黑边，所以这里给贴图层做 1/s 反算，把它撑回原来的铺满范围。
+            float inv = 1f / Mathf.Max(s, 0.01f);
+            for (int i = 0; i < mb.childCount; i++)
+            {
+                RectTransform r1 = mb.GetChild(i) as RectTransform;
+                if (r1 == null) continue;
+                // 只处理 stretch 到父级的贴图层；固定尺寸的物件层保持跟随父级缩放
+                if (Mathf.Abs(r1.anchorMin.x - r1.anchorMax.x) < 0.5f) continue;
+                r1.localScale = new Vector3(inv, inv, 1f);
+            }
+
             BackdropReport = (found ? "bd g2100 " : "bd gself ")
                 + Mathf.RoundToInt(curW) + "x" + Mathf.RoundToInt(curH)
                 + " ls" + ls.ToString("0.00") + " ->x" + s.ToString("0.000");
