@@ -5,6 +5,7 @@ public uint，但场景/prefab 的 YAML 里没有这两项，运行时就是 0�
 表现就是永远停在 "Instantiating chunks"、怎么等都进不去。
 
 这里在启动世界生成之前补上兜底尺寸（幂等，标记 [CI-WorldSize]）。
+	尺寸取自 XiaoQ 1.0.2 原包 WorldGeneration 组件的序列化值：16 x 16 chunk（=1024x1024 格）。
 """
 import re
 import sys
@@ -20,7 +21,7 @@ STUB = (
     "        }\n"
     "        if (chunkHeight == 0)\n"
     "        {\n"
-    "            chunkHeight = 8;\n"
+    "            chunkHeight = 16;\n"
     "        }\n"
     "        Debug.Log(\"" + MARK + " world \" + chunkWidth + \"x\" + chunkHeight);\n"
 )
