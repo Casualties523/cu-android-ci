@@ -22,9 +22,7 @@ public static class CuUiFit
         try
         {
             string sc = SceneManager.GetActiveScene().name;
-            // 只动菜单场景。游戏内 HUD 的缩放一变，触摸坐标换算就可能错位，
-            // 之前"进入后逻辑不对"很可能就是这么来的，先彻底隔离。
-            if (sc != "PreGen") return;
+            if (string.IsNullOrEmpty(sc)) return;
             if (sc != lastScene)
             {
                 lastScene = sc;
@@ -33,8 +31,11 @@ public static class CuUiFit
             }
             if (Scale <= 0f) Scale = 1f;
             FixCanvasScaler();
-            FixClip();
-            FixBackdrop();
+            // 全场景都要跑，所以必须节流：FixClip 要遍历所有 UI 图形、还可能重建材质，
+            // 每帧跑会直接掉帧。画面缩放本身稳定，隔一阵校准一次就够。
+            int fc = Time.frameCount;
+            if (fc % 20 == 0) FixClip();
+            if (fc % 10 == 0) FixBackdrop();
             // 默认缩放 1.0 时一根手指都不碰 canvas，避免和游戏自绘的坐标换算
             // （GlobalDark.uiScale / PlayerCamera.uiScale）打架
             bool restore = Mathf.Abs(Scale - 1f) < 0.001f;
@@ -118,7 +119,10 @@ public static class CuUiFit
                 // 自己按"屏幕高 / 1080"给画布定缩放，等价于原版的高度匹配。
                 CanvasScaler sc = c.GetComponent<CanvasScaler>();
                 if (sc != null) sc.enabled = false;
-                float want = Screen.height / 1080f;
+                // 整套 UI 都是按 PC 的 1920x1080 设计的，这里按"等比 expand"钉死：
+                // sf = min(宽/1920, 高/1080)。2340x1080 上等于 1.0，
+                // 逻辑画布就是 2340x1080，等于把 PC 版原样放到宽屏里，所有界面布局一致。
+                float want = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
                 if (want < 0.2f) want = 0.2f;
                 c.scaleFactor = want;
                 ScalerReport = "cs " + c.name + " sf" + c.scaleFactor.ToString("0.00")
@@ -135,6 +139,7 @@ public static class CuUiFit
     {
         try
         {
+            if (SceneManager.GetActiveScene().name != "PreGen") { BackdropReport = "bd skip"; return; }
             // 放宽查找：原版 MenuBackground 有的层级里父级不是 Canvas，
             // 之前按"父级必须是 Canvas"过滤会直接漏掉，导致缩放到不了位。
             RectTransform mb = null;
