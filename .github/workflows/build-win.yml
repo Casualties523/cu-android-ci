@@ -259,6 +259,11 @@ jobs:
           python ci\fix_mods.py ExportedProject
           if (Test-Path ExportedProject\Assets\Resources\Mods\index.txt) { Get-Content ExportedProject\Assets\Resources\Mods\index.txt }
 
+      - name: 模组字节自检（换行被改写就中断）
+        run: |
+          git config core.autocrlf
+          python ci\check_mods.py ExportedProject
+
       - name: 固化 APK 签名密钥
         run: |
           # 每次 runner 都是新机器，Unity 会自动生成一份随机 debug.keystore，

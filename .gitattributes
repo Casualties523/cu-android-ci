@@ -1,0 +1,17 @@
+# 全部按二进制处理：禁止 git 做任何换行转换。
+#
+# 原因（r11 实测事故）：GitHub 的 windows-2022 runner 上 git 默认 core.autocrlf=true，
+# checkout 时会把 LF 改成 CRLF。后果：
+#   1) ci/mods/*/mod.json 被改写 → 签名覆盖的字节变了 → 真机上三个模组全部验签失败（mods 3 ok=0 bad=3）；
+#   2) ci/lang/*.json 被改写 → 打进包的语言包体积 441,807B 变成 448,980B（多出 7,008 个 \r）。
+# 本文件保证无论在哪台机器 checkout，仓库内容字节级一致。
+* -text
+
+# 显式再声明一遍关键二进制/签名相关路径（防止将来有人局部改规则）
+ci/mods/**        -text
+ci/lang/**        -text
+*.sig             -text
+*.keystore        -text
+*.jks             -text
+*.png             -text
+*.jar             -text

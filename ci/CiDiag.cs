@@ -20,6 +20,9 @@ public class CiDiag : MonoBehaviour
     private bool show = true;
     private float tapTime = -1f;
 
+    /// <summary>语言包实际命中来源（Resources / APK assets / miss），由 Locale 的 CI 回退块写入。</summary>
+    public static string LangSource = "?";
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Boot()
     {
@@ -168,6 +171,8 @@ public class CiDiag : MonoBehaviour
         lines.Add(CamLine());
         lines.Add(StatsLine());
         try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
+        try { lines.Add(CuMods.Detail().TrimStart('\n')); } catch { }
+        lines.Add("lang " + LangSource);
         lines.Add("--- last errors (3-finger tap to hide) ---");
 
         int start = System.Math.Max(0, entries.Count - 8);
