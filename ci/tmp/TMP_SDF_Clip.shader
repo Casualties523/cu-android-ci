@@ -1,6 +1,13 @@
-// CuTMP —— 真正的 TextMeshPro SDF shader（替换 AssetRipper 的 DummyShaderTextExporter 空壳）
-// 关键能力：SDF 抗锯齿 + _ClipRect（RectMask2D/Mask 裁剪）+ _Stencil（硬遮罩）
-// 没有这个文件时，TMP 文字会穿出面板边框，且中文边缘发糊。
+// CuTMP v2 —— 普通抗锯齿 alpha 字形用的 TMP shader
+//
+// 为什么不用 SDF：本游戏 unifont / NotoAscii 的图集都是普通 glyph alpha
+// （FontAsset.m_AtlasRenderMode = 4134，非 SDF）。用 SDF 距离场公式
+// (alpha-0.5)*GradientScale*2 去算，会把普通字形的抗锯齿边放大成实心块
+// —— 这就是 r45 之后中文变白块 / 白条的直接原因。
+//
+// 这里的做法回到 AssetRipper dummy 的采样语义：直接拿图集 alpha，
+// 只补上 dummy 缺的三样——顶点色调制、_ClipRect 裁剪、stencil 遮罩。
+// 不依赖 UnityUI.cginc，裁剪自己算，避免 include 链缺文件。
 Shader "TextMeshPro/Distance Field"
 {
     Properties
@@ -24,19 +31,19 @@ Shader "TextMeshPro/Distance Field"
         _ScaleRatioA ("Scale RatioA", Float) = 1
         _ScaleRatioB ("Scale RatioB", Float) = 1
         _ScaleRatioC ("Scale RatioC", Float) = 1
-        _TextureWidth ("Texture Width", Float) = 512
-        _TextureHeight ("Texture Height", Float) = 512
-        _GradientScale ("Gradient Scale", Float) = 5
+        _TextureWidth ("Texture Width", Float) = 1024
+        _TextureHeight ("Texture Height", Float) = 1024
+        _GradientScale ("Gradient Scale", Float) = 10
         _ScaleX ("Scale X", Float) = 1
         _ScaleY ("Scale Y", Float) = 1
-        _PerspectiveFilter ("Perspective Correction", Range(0, 1)) = 0.875
+        _PerspectiveFilter ("Perspective Correction", Range(0,1)) = 0.875
         _Sharpness ("Sharpness", Range(-1,1)) = 0
         _VertexOffsetX ("Vertex OffsetX", Float) = 0
         _VertexOffsetY ("Vertex OffsetY", Float) = 0
         _MaskCoord ("Mask Coordinates", Vector) = (0,0,32767,32767)
         _ClipRect ("Clip Rect", Vector) = (-32767,-32767,32767,32767)
-        _MaskSoftnessX ("Mask Softness X", Float) = 0
-        _MaskSoftnessY ("Mask Softness Y", Float) = 0
+        _MaskSoftnessX ("Mask SoftnessX", Float) = 0
+        _MaskSoftnessY ("Mask SoftnessY", Float) = 0
         _StencilComp ("Stencil Comparison", Float) = 8
         _Stencil ("Stencil ID", Float) = 0
         _StencilOp ("Stencil Operation", Float) = 0
@@ -44,18 +51,16 @@ Shader "TextMeshPro/Distance Field"
         _StencilReadMask ("Stencil Read Mask", Float) = 255
         _CullMode ("Cull Mode", Float) = 0
         _ColorMask ("Color Mask", Float) = 15
-        [Toggle(UNITY_UI_ALPHACLIP)] _UseUIAlphaClip ("Use Alpha Clip", Float) = 0
     }
 
     SubShader
     {
         Tags
         {
-            "Queue"="Transparent"
-            "IgnoreProjector"="True"
-            "RenderType"="Transparent"
-            "PreviewType"="Plane"
-            "CanUseSpriteAtlas"="True"
+            "Queue" = "Transparent"
+            "IgnoreProjector" = "True"
+            "RenderType" = "Transparent"
+            "PreviewType" = "Plane"
         }
 
         Stencil
@@ -71,27 +76,31 @@ Shader "TextMeshPro/Distance Field"
         Lighting Off
         ZWrite Off
         ZTest [unity_GUIZTestMode]
-        Blend One OneMinusSrcAlpha
+        Blend SrcAlpha OneMinusSrcAlpha
         ColorMask [_ColorMask]
 
         Pass
         {
-            Name "CuTMP_SDF"
+            Name "CuTMP_Alpha"
+
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 2.0
-            #pragma multi_compile __ UNITY_UI_CLIP_RECT
-            #pragma multi_compile __ UNITY_UI_ALPHACLIP
-
             #include "UnityCG.cginc"
-            #include "UnityUI.cginc"
+
+            sampler2D _MainTex;
+            float4 _MainTex_ST;
+            float4 _ClipRect;
+            float _MaskSoftnessX;
+            float _MaskSoftnessY;
 
             struct appdata_t
             {
                 float4 vertex   : POSITION;
                 float4 color    : COLOR;
                 float2 texcoord : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct v2f
@@ -99,81 +108,38 @@ Shader "TextMeshPro/Distance Field"
                 float4 vertex   : SV_POSITION;
                 fixed4 color    : COLOR;
                 float2 texcoord : TEXCOORD0;
-                float4 worldPos : TEXCOORD1;
+                float4 mask     : TEXCOORD1;
+                UNITY_VERTEX_OUTPUT_STEREO
             };
 
-            sampler2D _MainTex;
-            float4 _MainTex_ST;
-            fixed4 _FaceColor;
-            fixed4 _OutlineColor;
-            fixed4 _UnderlayColor;
-            float _FaceDilate;
-            float _OutlineWidth;
-            float _OutlineSoftness;
-            float _UnderlayOffsetX;
-            float _UnderlayOffsetY;
-            float _UnderlayDilate;
-            float _UnderlaySoftness;
-            float _Sharpness;
-            float _GradientScale;
-            float _TextureWidth;
-            float _TextureHeight;
-            float4 _ClipRect;
-            float _MaskSoftnessX;
-            float _MaskSoftnessY;
-
-            v2f vert (appdata_t v)
+            v2f vert(appdata_t v)
             {
                 v2f o;
-                o.worldPos = mul(unity_ObjectToWorld, v.vertex);
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+
                 o.vertex = UnityObjectToClipPos(v.vertex);
-                o.texcoord = TRANSFORM_TEX(v.texcoord, _MainTex);
-                // TMP 的顶点色已经乘过 faceColor，这里不再乘，避免二次衰减
                 o.color = v.color;
+                o.texcoord = TRANSFORM_TEX(v.texcoord, _MainTex);
+                // 裁剪用对象空间坐标，与 RectMask2D 写进 _ClipRect 的坐标系一致
+                o.mask = float4(v.vertex.xy, max(_MaskSoftnessX, 0.0), max(_MaskSoftnessY, 0.0));
                 return o;
             }
 
-            fixed4 frag (v2f i) : SV_Target
+            fixed4 frag(v2f i) : SV_Target
             {
-                float d = tex2D(_MainTex, i.texcoord).a;
-
-                // SDF：0.5 是笔画边界；_GradientScale 控制边缘软硬
-                // TMP 原始是 sigmoid，这里用线性 + 缩放近似，小字锐度足够且不会过曝
-                float sd = d - 0.5 + _FaceDilate * 0.5 + _Sharpness * 0.5;
-                float faceA = saturate(sd * _GradientScale * 2.0 + 0.5);
+                // 字形 alpha 直接取图集通道，不做距离场换算
+                fixed glyphA = tex2D(_MainTex, i.texcoord).a;
 
                 fixed4 col = i.color;
-                col.a *= faceA;
+                col.a *= glyphA;
 
-                // 描边（向外扩 _OutlineWidth）
-                if (_OutlineWidth > 0.001)
-                {
-                    float ow = _OutlineWidth * _GradientScale * 0.25;
-                    float oa = saturate((sd + ow) * _GradientScale * 2.0 + 0.5);
-                    if (oa > faceA)
-                    {
-                        fixed4 oc = _OutlineColor;
-                        oc.a *= oa * i.color.a;
-                        col = lerp(oc, col, saturate(faceA / max(oa, 1e-5)));
-                    }
-                }
-
-                // 预乘 alpha（与 Blend One OneMinusSrcAlpha 配套）
-                col.rgb *= col.a;
-
-                #ifdef UNITY_UI_CLIP_RECT
-                float4 clampedRect = clamp(_ClipRect, -2e10, 2e10);
-                float2 maskUV = (i.worldPos.xy - clampedRect.xy) / (clampedRect.zw - clampedRect.xy);
-                // 软边：MaskSoftness 为 0 时就是硬裁剪，>0 时边缘按像素内缩
-                float2 soft = float2(_MaskSoftnessX, _MaskSoftnessY);
-                float2 lo = saturate((maskUV - soft) / max(1e-5, 1.0 - soft * 2.0));
-                float2 hi = saturate((1.0 - maskUV - soft) / max(1e-5, 1.0 - soft * 2.0));
+                // RectMask2D / Mask 裁剪（_ClipRect 为 (minX,minY,maxX,maxY)）
+                float2 pos = i.mask.xy;
+                float2 soft = max(i.mask.zw, float2(0.0001, 0.0001));
+                float2 lo = smoothstep(_ClipRect.xy - soft, _ClipRect.xy + soft, pos);
+                float2 hi = 1.0 - smoothstep(_ClipRect.zw - soft, _ClipRect.zw + soft, pos);
                 col.a *= lo.x * lo.y * hi.x * hi.y;
-                #endif
-
-                #ifdef UNITY_UI_ALPHACLIP
-                clip(col.a - 0.001);
-                #endif
 
                 return col;
             }
@@ -181,5 +147,5 @@ Shader "TextMeshPro/Distance Field"
         }
     }
 
-    Fallback "UI/Default"
+    Fallback "TextMeshPro/Mobile/Distance Field"
 }
