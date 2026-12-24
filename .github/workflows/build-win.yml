@@ -143,6 +143,23 @@ jobs:
           "UNITY_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "UNITY_NDK=$ndk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: 写入 Unity license 文件（有 ulf 就不必交互激活）
+        env:
+          ULF: ${{ secrets.UNITY_LICENSE_XML }}
+        run: |
+          $dir = 'C:\ProgramData\Unity'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $p = Join-Path $dir 'Unity_lic.ulf'
+          if ($env:ULF -and $env:ULF.Length -gt 200) {
+            [IO.File]::WriteAllText($p, $env:ULF, (New-Object System.Text.UTF8Encoding($false)))
+            Write-Host "ulf bytes=$((Get-Item $p).Length)"
+          } else {
+            Write-Host "ulf secret empty"
+          }
+          $loc = "$env:LOCALAPPDATA\Unity\licenses"
+          New-Item -ItemType Directory -Force -Path $loc | Out-Null
+          if (Test-Path $p) { Copy-Item $p (Join-Path $loc 'Unity_lic.ulf') -Force }
+
       - name: 登录并领 Personal 授权（链接自动轮换）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -182,15 +199,18 @@ jobs:
           }
 
           $signed = $false
-          # 先试直接用缓存下来的账号凭据领授权，成功就完全不需要人工点链接
-          $pre = CliRun @('license','activate','--personal','--accept-eula','--no-banner','--color','never') 180
-          Write-Host ("pre-activate: " + ($pre -replace '\s+',' '))
-          if ($pre -match 'Personal') {
-            Pub ("PHASE license-from-store | " + ($pre -replace '\s+',' '))
-            $signed = $true
+          # 0) 先看刚落地的 ulf 是否已经带 Personal（有就不碰 CLI 的交互式登录）
+          $st = CliRun @('license','status','--no-banner','--color','never') 60
+          Write-Host ("license-status: " + ($st -replace '\s+',' '))
+          if ($st -match 'Personal') { Pub ("PHASE license-from-ulf | " + ($st -replace '\s+',' ')); $signed = $true }
+          # 1) 再试缓存下来的账号凭据
+          if (-not $signed) {
+            $pre = CliRun @('license','activate','--personal','--accept-eula','--no-banner','--color','never') 180
+            Write-Host ("pre-activate: " + ($pre -replace '\s+',' '))
+            if ($pre -match 'Personal') { Pub ("PHASE license-from-store | " + ($pre -replace '\s+',' ')); $signed = $true }
+            if ($pre -eq '__TIMEOUT__') { Pub 'PHASE pre-activate-timeout' }
           }
-          if ($pre -eq '__TIMEOUT__') { Pub 'PHASE pre-activate-timeout' }
-          for ($rot = 1; $rot -le 8; $rot++) {
+          for ($rot = 1; $rot -le 2; $rot++) {
             if ($signed) { break }
             $o = "$env:TEMP\login$rot.out"; $e = "$env:TEMP\login$rot.err"
             Remove-Item $o,$e -ErrorAction SilentlyContinue
