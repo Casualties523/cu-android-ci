@@ -125,8 +125,14 @@ def do_atlases():
             print("atlas skip (no payload) %s" % src_name)
             continue
         n = copy_bin(src, os.path.join(tex, name))
+        # meta 必须一起拷：Release 的原始工程里没有 Atlas 7.png.meta（它是构建时生成的），
+        # 不拷的话 Unity 会自己分配一个随机 guid，字体资产引用的 guid 就悬空，
+        # 该图集不会被任何资源引用，直接打不进包（r49 就是这么丢了第 7 张）。
+        msrc = os.path.join(REF, src_name + ".meta")
+        if os.path.exists(msrc):
+            copy_bin(msrc, os.path.join(tex, name + ".meta"))
         ok += 1
-        print("atlas %s -> %s (%d bytes)" % (src_name, name, n))
+        print("atlas %s -> %s (%d bytes) meta=%s" % (src_name, name, n, os.path.exists(msrc)))
     print("atlas total %d" % ok)
 
 
