@@ -111,6 +111,18 @@ public static class AndroidBuilder
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
 
+        // 图形 API：Android 默认走 GLES3.0，而 URP 的 FinalPost / BokehDepthOfField 等
+        // 后处理 shader 声明了 #pragma target 4.5，GLES3.0 编不出来 -> 后处理链断（画面亮平/发黑）。
+        // Vulkan 支持 target 4.5，优先它，GLES3 兜底。
+        PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+        PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[]
+        {
+            UnityEngine.Rendering.GraphicsDeviceType.Vulkan,
+            UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3
+        });
+        Debug.Log("[CI] gfxapis=" + string.Join(",", System.Array.ConvertAll(
+            PlayerSettings.GetGraphicsAPIs(BuildTarget.Android), x => x.ToString())));
+
         // 横屏：显式锁 LandscapeLeft，避免 AutoRotation 在系统旋转锁闭时被当成竖屏，
         // Unity 读到 1080x2340 竖屏分辨率，UI 按 Screen.height/1080 被整体放大。
         // 注意：PlayerSettings.useOSAutoRotation 是 Unity 6 的 API，2022.3 没有（会 CS0117 编译失败）。
