@@ -18,6 +18,9 @@ fix_tmp.py —— 用真 TMP SDF shader 替换 AssetRipper 的 DummyShaderTextEx
 import os
 import sys
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 SRC_NAME = "TMP_SDF_Clip.shader"
 
 # 目标：工程内文件名 -> Shader "名字"

@@ -17,6 +17,10 @@ fix_settings.py —— 把设置面板预制体里的硬编码英文换成中文
 import os
 import sys
 
+# Windows runner 的 stdout 默认是 cp1252，打印中文会 UnicodeEncodeError 直接把构建搞挂。
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 # 原文 -> 中文
 PAIRS = [
     ("m_text: Settings", "m_text: 设置"),
@@ -42,12 +46,13 @@ def main(root):
         s = f.read()
 
     changed = 0
-    for a, b in PAIRS:
+    for idx, (a, b) in enumerate(PAIRS, 1):
         n = s.count(a)
         if n:
             s = s.replace(a, b)
             changed += n
-            print("[fix_settings] %s -> %s x%d" % (a, b, n))
+            # 只打印序号和次数，不打印原文/译文，避免 Windows 控制台编码问题
+            print("[fix_settings] rule #%d applied x%d" % (idx, n))
 
     if changed:
         with open(p, "w", encoding="utf-8", newline="\n") as f:
