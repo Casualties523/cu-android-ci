@@ -17,8 +17,8 @@ MonoBehaviour:
   materialHashCode: -443789215
   m_Version: 1.1.0
   m_SourceFontFileGUID: 3be7dbe4cc9170b47b068aaf01a1dc60
-  m_SourceFontFile: {fileID: 12800000, guid: 7d89da814a4bd6e408c7d64fefc86fb8, type: 3}
-  m_AtlasPopulationMode: 0
+  m_SourceFontFile: {fileID: 12800000, guid: 944fadcfef72e974a9b6228f72db9c1f, type: 3}
+  m_AtlasPopulationMode: 1
   m_FaceInfo:
     m_FaceIndex: 0
     m_FamilyName: Unifont
@@ -46444,7 +46444,7 @@ MonoBehaviour:
   m_AtlasTextures:
   - {fileID: 2800000, guid: __ATLAS_GUID__, type: 3}
   m_AtlasTextureIndex: 0
-  m_IsMultiAtlasTexturesEnabled: 0
+  m_IsMultiAtlasTexturesEnabled: 1
   m_ClearDynamicDataOnBuild: 0
   m_UsedGlyphRects:
   - m_X: 1830

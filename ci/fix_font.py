@@ -1,33 +1,32 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-fix_font.py - 中文显示修复 v6 (r51)：单图集。
+fix_font.py - 中文显示修复 v7 (r53)：修断引用 + 开回 Dynamic。
 
-r47~r50 的失败链（都已用包内真实数据闭环验证）:
+v1~v6 的失败链（全部用包内真实数据闭环过）:
   v1  r47  照抄 6.6.0 的 498 字形 + 6 张 1024 图集 -> 缺 1910 个汉字，全乱。
   v2  r48  自己全量烘焙 2535 字 -> 8 张 2048 图集，单 FontAsset。
-           "简" 落在 atlas3 的 (1122,756)，从 atlas0 同坐标裁出来正是 "漸"，
-           上机截图 "简体中文" 显示成 "漸固 爷" 逐字吻合。
-  v3  r49/50 拆成 7 个单图集 FontAsset + fallback 平铺，结构完全正确
-           （7 个字体各绑 1 张图集、7 张图集全进包、图集内容逐字验证正确），
-           上机仍是 "漸閭 爷"。
+           "简" 落在 atlas3 的 (1122,756)，从 atlas0 同坐标裁出来正是 "漸"。
+  v3  r49/50 拆成 7 个单图集 FontAsset + fallback 平铺，结构完全正确，上机仍乱。
+  v4  r51  ASCII 一起焙进 unifont -> 缺字英文字体回落到 unifont，英文被等宽像素体污染。
+  v5  r52  不焙 ASCII + 英文回落 NotoAscii —— 但没出包就停了。
+  v6      单张 4096x8192 Static 图集，结构正确，上机仍乱。
 
-根因（v3 之所以也不成立）:
-  TMP 的一个文本框只挂一个材质，一个材质只有一张 _MainTex。
-  TMP_MaterialManager.GetFallbackMaterial(源材质, 目标材质) 只搬运一张 _MainTex，
-  而整个文本框共用这个临时材质。所以只要一段话里出现两个不同图集的字，
-  材质就钉死在其中一个上，其余全按错坐标取图。
+真正根因（v7 才查清）:
+  Assets/MonoBehaviour/unifont.asset 的 m_SourceFontFile 指向 guid
+  7d89da814a4bd6e408c7d64fefc86fb8 —— 这个 guid 全工程不存在（AssetRipper 反导出时丢了），
+  而工程里真正的 OTF 是 944fadcfef72e974a9b6228f72db9c1f。
+  旁证：ScienceUnifont.asset 的 m_SourceFontFile 正好指向 944fadcf，它是好的。
+  => TMP 拿不到源字体，动态生成能力静默失效；再叠加我把 PopulationMode 改成 Static，
+     整条链路就只剩"按错坐标取预烤图"这一种可能，于是怎么烤都乱。
 
-解法: 2535 个字形全部进一张 4096x8192 图集、一个 Static FontAsset。
-      文本框永远只有一张图可采样，结构上不存在取错图的可能。
-
-产物:
-  1) 1 张 4096x8192 图集 (Alpha8, maxTextureSize 8192)，2535 个字形 / 2369 汉字；
-  2) Unifont.asset —— 单图集，Static，m_IsMultiAtlasTexturesEnabled: 0；
-  3) unifont 材质 _MainTex 指向该图集；
-  4) 8 个英文字体 + TMP Settings fallback = [unifont]（只有这一项）；
-  5) ScienceUnifont(只被 EndLab.prefab 用) 改 Static + 独立空图集 + 同样 fallback；
-  6) 清掉 r48~r50 遗留的 Atlas 1..7 / unifont1..6.asset / unifont1..6.mat。
+v7 的改法（全部对齐已实测可工作的 ScienceUnifont）:
+  1) m_SourceFontFile 的 guid 7d89da81 -> 944fadcf（m_SourceFontFileGUID 保持原值不动）；
+  2) m_AtlasPopulationMode 1（Dynamic）、m_IsMultiAtlasTexturesEnabled 1（容量用完自己扩）；
+  3) 图集 meta：Alpha8 + Uncompressed（压缩纹理会堵死运行时写字形）；
+  4) 预烤 2442 字形留作初始库存（覆盖 zh-CN 全部汉字），缺什么现场生成；
+  5) fallback 顺序 [NotoAscii, unifont]：英文缺字先给 NotoAscii，
+     中文才落到 unifont（Unifont 自带 ASCII，顺序反了会把英文变成等宽像素体）。
 
 用法: python fix_font.py <ExportedProject 路径>
 """
@@ -55,6 +54,11 @@ MAT_GUID = "168d5606a7b4f4345928486d1ac38243"
 NOTO_GUID = "4e751e12ccc5e874ba91d5e810a5bc3c"   # NotoAscii: 95 个 ASCII 全，英文缺字兜底
 SCI_GUID = "8e37a3f38e76db04f87987a4ccc89d9f"
 SPARE_ATLAS_GUID = "a8c99e80d739b964d9c6e07bf28e7d25"   # Atlas 6.png (1024)，ScienceUnifont 独占
+
+# 工程里真正存在的 OTF（unifont-17.0.04.otf）。ScienceUnifont 就指向它，实测可动态生成。
+OTF_GUID = "944fadcfef72e974a9b6228f72db9c1f"
+# AssetRipper 反导出时写坏的悬空 guid（全工程不存在），必须替换掉。
+BAD_SRC_GUID = "7d89da814a4bd6e408c7d64fefc86fb8"
 
 EN_FONTS = [
     "Retro Gaming SDF", "Retro GamingPix", "Retro Gaming",
@@ -144,6 +148,13 @@ def do_font():
     s = open(src, encoding="utf-8").read()
     s = s.replace("__ATLAS_GUID__", ATLAS_GUID)
     s = s.replace("__MAT_GUID__", MAT_GUID)
+    # 硬保险：payload 万一被回滚成旧的悬空 guid，这里也要拦下来。
+    # 这条引用断了，TMP 就拿不到源字体，动态生成静默失效（v1~v6 乱字的真正总根）。
+    if BAD_SRC_GUID in s:
+        s = s.replace(BAD_SRC_GUID, OTF_GUID)
+        print("font source guid repaired (payload had stale dangling guid)")
+    if OTF_GUID not in s:
+        raise SystemExit("FATAL: unifont.asset has no valid m_SourceFontFile -> %s" % OTF_GUID)
     left = re.findall(r"__[A-Z_]+__", s)
     dst = os.path.join(mb, FONT_FILE)
     with open(dst, "w", encoding="utf-8", newline="\n") as f:
@@ -155,11 +166,11 @@ def do_font():
     multi = re.search(r"m_IsMultiAtlasTexturesEnabled:\s*(\d+)", s)
     aw = re.search(r"m_AtlasWidth:\s*(\d+)", s)
     ah = re.search(r"m_AtlasHeight:\s*(\d+)", s)
-    print("font %s glyphs=%d atlasRefs=%d popMode=%s isMulti=%s atlas=%sx%s leftPlaceholder=%s"
+    print("font %s glyphs=%d atlasRefs=%d popMode=%s isMulti=%s atlas=%sx%s srcOTF=%s leftPlaceholder=%s"
           % (FONT_FILE, s.count("  - m_Index:"), s.count("{fileID: 2800000,"),
              popm.group(1) if popm else "?", multi.group(1) if multi else "?",
              aw.group(1) if aw else "?", ah.group(1) if ah else "?",
-             left if left else "none"))
+             OTF_GUID in s, left if left else "none"))
 
 
 def do_material():
@@ -211,8 +222,11 @@ def do_fallbacks():
         stem = f[:-6]
         if stem not in EN_FONTS:
             continue
-        # 中文 -> unifont；英文缺字 -> NotoAscii（unifont 不再烤 ASCII，避免等宽像素体污染英文）
-        chain = [FONT_GUID] if stem == "NotoAscii" else [FONT_GUID, NOTO_GUID]
+        # 顺序必须是 [NotoAscii, unifont]：
+        # unifont 现在是 Dynamic，源 OTF 自带 ASCII，光"不预烤"拦不住——
+        # 英文缺字一旦落到 unifont 就被现场生成成等宽像素字形（"Save Slots" -> 雅粹妙域）。
+        # 先问 NotoAscii（95 个 ASCII 全），它答不上来的中文才交给 unifont 生成。
+        chain = [FONT_GUID] if stem == "NotoAscii" else [NOTO_GUID, FONT_GUID]
         r = set_fallback_list(os.path.join(mb, f), "m_FallbackFontAssetTable", chain)
         if r is None:
             miss.append(stem)
@@ -224,20 +238,45 @@ def do_fallbacks():
 
 
 def do_science_unifont():
+    """ScienceUnifont 的源字体引用本来就是好的（944fadcf），不该被做成 Static 残废。
+    它挂着 Atlas 6.png（实际 1024x1024），asset 里却写 2048x2048 —— 尺寸必须改成真实值，
+    否则 Dynamic 按 2048 坐标往 1024 纹理里写字形会写飞。"""
     p = P("Assets", "MonoBehaviour", "ScienceUnifont.asset")
     if not os.path.exists(p):
         print("ScienceUnifont MISSING")
         return
     s = open(p, encoding="utf-8-sig", errors="replace").read()
     n0 = len(s)
-    s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>0", s)
+    s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>1", s)
+    s = re.sub(r"(m_IsMultiAtlasTexturesEnabled:\s*)\d+", r"\g<1>1", s)
+    s = re.sub(r"(m_AtlasWidth:\s*)\d+", r"\g<1>1024", s)
+    s = re.sub(r"(m_AtlasHeight:\s*)\d+", r"\g<1>1024", s)
     s = re.sub(r"(m_AtlasTextures:\n  - \{fileID: 2800000, guid: )[0-9a-f]{32}",
                r"\g<1>" + SPARE_ATLAS_GUID, s)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(s)
-    changed = set_fallback_list(p, "m_FallbackFontAssetTable", [FONT_GUID])
-    print("ScienceUnifont static+spare atlas, fallback=%s (len %d->%d)"
-          % (changed, n0, os.path.getsize(p)))
+    changed = set_fallback_list(p, "m_FallbackFontAssetTable", [NOTO_GUID, FONT_GUID])
+    aw = re.search(r"m_AtlasWidth:\s*(\d+)", s)
+    ah = re.search(r"m_AtlasHeight:\s*(\d+)", s)
+    pm = re.search(r"m_AtlasPopulationMode:\s*(\d+)", s)
+    print("ScienceUnifont dynamic(popMode=%s) atlas=%sx%s spareAtlas, fallback=%s (len %d->%d)"
+          % (pm.group(1) if pm else "?", aw.group(1) if aw else "?", ah.group(1) if ah else "?",
+             changed, n0, os.path.getsize(p)))
+
+
+def do_atlas6_meta():
+    """Atlas 6.png 的 meta 也要 Alpha8 + 不压缩：压缩纹理会堵死 ScienceUnifont 的运行时写法。"""
+    meta = P("Assets", "Texture2D", "unifont-17.0.04 Atlas 6.png.meta")
+    if not os.path.exists(meta):
+        print("Atlas6 meta MISSING")
+        return
+    s = open(meta, encoding="utf-8", errors="replace").read()
+    s, n = re.subn(r"(    buildTarget: DefaultTexturePlatform\n    maxTextureSize: \d+\n    resizeAlgorithm: 0\n"
+                   r"    textureFormat: )-?\d+(\n    textureCompression: )\d+",
+                   r"\g<1>1\g<2>0", s)
+    with open(meta, "w", encoding="utf-8", newline="\n") as f:
+        f.write(s)
+    print("Atlas6 meta -> Alpha8/Uncompressed patched=%d" % n)
 
 
 def do_tmp_settings():
@@ -245,8 +284,8 @@ def do_tmp_settings():
     if not os.path.exists(p):
         print("TMP Settings MISSING")
         return
-    r = set_fallback_list(p, "m_fallbackFontAssets", [FONT_GUID, NOTO_GUID])
-    print("TMP Settings fallback -> [%s, %s] (%s)" % (FONT_GUID[:8], NOTO_GUID[:8], r))
+    r = set_fallback_list(p, "m_fallbackFontAssets", [NOTO_GUID, FONT_GUID])
+    print("TMP Settings fallback -> [%s, %s] (%s)" % (NOTO_GUID[:8], FONT_GUID[:8], r))
 
 
 def verify():
@@ -259,6 +298,23 @@ def verify():
     print("verify glyphs=%d unique=%d atlasRefs=%s expect=%s %s"
           % (gs, len(set(uni)), refs, [ATLAS_GUID],
              "OK" if refs == [ATLAS_GUID] else "BAD"))
+    # v7 关键三项：源字体引用 / Dynamic / 多图集。任何一项错了，上机必然回到乱字。
+    who = os.path.join(mb, "unifont.asset")
+    t = open(who, encoding="utf-8-sig", errors="replace").read()
+    src_ok = OTF_GUID in t and BAD_SRC_GUID not in t
+    pm = re.search(r"m_AtlasPopulationMode:\s*(\d+)", t)
+    im = re.search(r"m_IsMultiAtlasTexturesEnabled:\s*(\d+)", t)
+    print("verify sourceOTF=%s popMode=%s isMulti=%s  %s"
+          % (src_ok, pm.group(1) if pm else "?", im.group(1) if im else "?",
+             "OK" if src_ok and pm and pm.group(1) == "1" and im and im.group(1) == "1" else "BAD"))
+    meta = P("Assets", "Texture2D", ATLAS_NAME + ".meta")
+    if os.path.exists(meta):
+        mt = open(meta, encoding="utf-8", errors="replace").read()
+        tf = re.search(r"\n  textureFormat:\s*(-?\d+)", mt)
+        ptc = re.search(r"buildTarget: DefaultTexturePlatform.*?textureFormat:\s*(-?\d+)\n    textureCompression:\s*(\d+)", mt, re.S)
+        print("verify atlasMeta topFormat=%s platformFormat=%s compression=%s  %s"
+              % (tf.group(1) if tf else "?", ptc.group(1) if ptc else "?", ptc.group(2) if ptc else "?",
+                 "OK" if ptc and ptc.group(1) == "1" and ptc.group(2) == "0" else "BAD"))
     # 抽查 fallback 是否只剩这一项
     for f in EN_FONTS:
         q = os.path.join(mb, f + ".asset")
@@ -279,6 +335,7 @@ if __name__ == "__main__":
     do_material()
     do_fallbacks()
     do_science_unifont()
+    do_atlas6_meta()
     do_tmp_settings()
     verify()
     print("done")
