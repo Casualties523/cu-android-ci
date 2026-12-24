@@ -52,6 +52,7 @@ FONT_GUID = "97f1144a63aaea9499cf4ab051519420"
 MAT_FILE = "unifont-17.0.04 Atlas Material_0.mat"
 MAT_GUID = "168d5606a7b4f4345928486d1ac38243"
 
+NOTO_GUID = "4e751e12ccc5e874ba91d5e810a5bc3c"   # NotoAscii: 95 个 ASCII 全，英文缺字兜底
 SCI_GUID = "8e37a3f38e76db04f87987a4ccc89d9f"
 SPARE_ATLAS_GUID = "a8c99e80d739b964d9c6e07bf28e7d25"   # Atlas 6.png (1024)，ScienceUnifont 独占
 
@@ -210,7 +211,9 @@ def do_fallbacks():
         stem = f[:-6]
         if stem not in EN_FONTS:
             continue
-        r = set_fallback_list(os.path.join(mb, f), "m_FallbackFontAssetTable", [FONT_GUID])
+        # 中文 -> unifont；英文缺字 -> NotoAscii（unifont 不再烤 ASCII，避免等宽像素体污染英文）
+        chain = [FONT_GUID] if stem == "NotoAscii" else [FONT_GUID, NOTO_GUID]
+        r = set_fallback_list(os.path.join(mb, f), "m_FallbackFontAssetTable", chain)
         if r is None:
             miss.append(stem)
         else:
@@ -242,8 +245,8 @@ def do_tmp_settings():
     if not os.path.exists(p):
         print("TMP Settings MISSING")
         return
-    r = set_fallback_list(p, "m_fallbackFontAssets", [FONT_GUID])
-    print("TMP Settings fallback -> [%s] (%s)" % (FONT_GUID[:8], r))
+    r = set_fallback_list(p, "m_fallbackFontAssets", [FONT_GUID, NOTO_GUID])
+    print("TMP Settings fallback -> [%s, %s] (%s)" % (FONT_GUID[:8], NOTO_GUID[:8], r))
 
 
 def verify():
@@ -264,7 +267,7 @@ def verify():
         t = open(q, encoding="utf-8-sig", errors="replace").read()
         m = re.search(r"m_FallbackFontAssetTable:(.*?)(?:\n  [a-zA-Z_]|\Z)", t, re.S)
         cnt = m.group(1).count("{fileID: 11400000") if m else -1
-        if cnt != 1:
+        if cnt < 1 or cnt > 2:
             print("verify WARN %s fallback entries=%d" % (f, cnt))
     print("verify fallback list = 1 entry for all en fonts (no warn above = ok)")
 

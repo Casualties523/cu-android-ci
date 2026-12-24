@@ -48,10 +48,11 @@ def collect_chars(lang_json):
         elif isinstance(v, list):
             for x in v: walk(x)
     walk(data)
-    chars.update(FIXED_ASCII)
     chars.update(EXTRA_SYMBOLS)
-    chars.update("0123456789%./:-+")
-    return sorted(c for c in chars if c.strip() or c == ' ')
+    # 只保留空白 + 非 ASCII（中文、全角标点、符号）。
+    # ASCII 字母数字交给游戏自带的英文字体；unifont 一旦也烤 ASCII，缺字的英文字体
+    # 退回时就会撞上 unifont 的等宽像素体，整句英文变成"另一种语言"。
+    return sorted(c for c in chars if c == ' ' or ord(c) > 0x7F)
 
 
 def render_glyph(font_pil, ch, px_w, px_h, x0, y1, S):
