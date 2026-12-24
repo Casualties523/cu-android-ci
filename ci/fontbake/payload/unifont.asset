@@ -18,7 +18,7 @@ MonoBehaviour:
   m_Version: 1.1.0
   m_SourceFontFileGUID: 3be7dbe4cc9170b47b068aaf01a1dc60
   m_SourceFontFile: {fileID: 12800000, guid: 944fadcfef72e974a9b6228f72db9c1f, type: 3}
-  m_AtlasPopulationMode: 1
+  m_AtlasPopulationMode: 0
   m_FaceInfo:
     m_FaceIndex: 0
     m_FamilyName: Unifont

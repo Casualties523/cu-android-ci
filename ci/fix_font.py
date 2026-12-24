@@ -155,6 +155,11 @@ def do_font():
         print("font source guid repaired (payload had stale dangling guid)")
     if OTF_GUID not in s:
         raise SystemExit("FATAL: unifont.asset has no valid m_SourceFontFile -> %s" % OTF_GUID)
+    # Static：兑现 2442 个预烤字形，TMP 不再重建图集。
+    # Dynamic 模式下 TMP 会按运行时分到的尺寸重新 new 图集，4096x8192 Alpha8（33MB）
+    # 在设备上建不出来时材质就挂到一张空图上 —— 汉字整段变透明、拉丁字符照常显示，
+    # 这就是 r54 的现象。预烤数据是完整的，所以退回 Static 直接用它。
+    s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>0", s)
     left = re.findall(r"__[A-Z_]+__", s)
     dst = os.path.join(mb, FONT_FILE)
     with open(dst, "w", encoding="utf-8", newline="\n") as f:
@@ -298,7 +303,7 @@ def verify():
     print("verify glyphs=%d unique=%d atlasRefs=%s expect=%s %s"
           % (gs, len(set(uni)), refs, [ATLAS_GUID],
              "OK" if refs == [ATLAS_GUID] else "BAD"))
-    # v7 关键三项：源字体引用 / Dynamic / 多图集。任何一项错了，上机必然回到乱字。
+    # v8 关键三项：源字体引用 / Static(0) / 图集引用。任何一项错了，上机必然回到乱字或空字。
     who = os.path.join(mb, "unifont.asset")
     t = open(who, encoding="utf-8-sig", errors="replace").read()
     src_ok = OTF_GUID in t and BAD_SRC_GUID not in t
@@ -306,7 +311,9 @@ def verify():
     im = re.search(r"m_IsMultiAtlasTexturesEnabled:\s*(\d+)", t)
     print("verify sourceOTF=%s popMode=%s isMulti=%s  %s"
           % (src_ok, pm.group(1) if pm else "?", im.group(1) if im else "?",
-             "OK" if src_ok and pm and pm.group(1) == "1" and im and im.group(1) == "1" else "BAD"))
+             "OK" if src_ok and pm and pm.group(1) == "0" and im and im.group(1) == "1" else "BAD"))
+    if not (src_ok and pm and pm.group(1) == "0"):
+        raise SystemExit("FATAL: unifont 不是 Static，TMP 会重建图集")
     meta = P("Assets", "Texture2D", ATLAS_NAME + ".meta")
     if os.path.exists(meta):
         mt = open(meta, encoding="utf-8", errors="replace").read()
