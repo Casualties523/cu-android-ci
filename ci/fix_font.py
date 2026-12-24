@@ -66,6 +66,9 @@ EN_FONTS = [
     "LiquidCrystal-BoldItalic SDF", "NotoAscii",
 ]
 
+HOOK_FONTS = ["Retro GamingPix", "Retro Gaming SDF"]
+CLEAR_FONTS = [f for f in EN_FONTS if f not in HOOK_FONTS]
+
 META_FONT = """fileFormatVersion: 2
 guid: %s
 NativeFormatImporter:
@@ -155,11 +158,13 @@ def do_font():
         print("font source guid repaired (payload had stale dangling guid)")
     if OTF_GUID not in s:
         raise SystemExit("FATAL: unifont.asset has no valid m_SourceFontFile -> %s" % OTF_GUID)
-    # Static：兑现 2442 个预烤字形，TMP 不再重建图集。
-    # Dynamic 模式下 TMP 会按运行时分到的尺寸重新 new 图集，4096x8192 Alpha8（33MB）
-    # 在设备上建不出来时材质就挂到一张空图上 —— 汉字整段变透明、拉丁字符照常显示，
-    # 这就是 r54 的现象。预烤数据是完整的，所以退回 Static 直接用它。
-    s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>0", s)
+    # v8：Dynamic + 空字形表 + 1024 图集，完全交给运行时从 OTF 现烤。
+    # 依据：XiaoQ 1.0.2 的 unifont 就是 7 张 1024 全空图集 + 空字形表，实机中文正常。
+    # 我们历轮乱字的根因是 AssetRipper 把原版多张 1024 图集 dump 成一张 4096x8192，
+    # 而字形表 UV 仍按原图集算 —— 坐标错位，调参数永远调不好。清表即绕开。
+    s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>1", s)
+    s = re.sub(r"(m_AtlasWidth:\s*)\d+", r"\g<1>1024", s)
+    s = re.sub(r"(m_AtlasHeight:\s*)\d+", r"\g<1>1024", s)
     left = re.findall(r"__[A-Z_]+__", s)
     dst = os.path.join(mb, FONT_FILE)
     with open(dst, "w", encoding="utf-8", newline="\n") as f:
@@ -227,11 +232,15 @@ def do_fallbacks():
         stem = f[:-6]
         if stem not in EN_FONTS:
             continue
-        # 顺序必须是 [NotoAscii, unifont]：
-        # unifont 现在是 Dynamic，源 OTF 自带 ASCII，光"不预烤"拦不住——
-        # 英文缺字一旦落到 unifont 就被现场生成成等宽像素字形（"Save Slots" -> 雅粹妙域）。
-        # 先问 NotoAscii（95 个 ASCII 全），它答不上来的中文才交给 unifont 生成。
-        chain = [FONT_GUID] if stem == "NotoAscii" else [NOTO_GUID, FONT_GUID]
+        # v8：只有正文/设置页用的两个字体挂链，其余全部清回原版 []。
+        # r53 把 8 个英文字体全挂 unifont，unifont 一坏就"连标准版都不如"——那是放大器。
+        # 中文只出现在正文与设置项，挂这两个就够；HUD/菜单英文走原字体，永远不受牵连。
+        if stem in HOOK_FONTS:
+            chain = [NOTO_GUID, FONT_GUID]
+        elif stem in CLEAR_FONTS:
+            chain = []
+        else:
+            continue
         r = set_fallback_list(os.path.join(mb, f), "m_FallbackFontAssetTable", chain)
         if r is None:
             miss.append(stem)
@@ -289,7 +298,7 @@ def do_tmp_settings():
     if not os.path.exists(p):
         print("TMP Settings MISSING")
         return
-    r = set_fallback_list(p, "m_fallbackFontAssets", [NOTO_GUID, FONT_GUID])
+    r = set_fallback_list(p, "m_fallbackFontAssets", [])
     print("TMP Settings fallback -> [%s, %s] (%s)" % (NOTO_GUID[:8], FONT_GUID[:8], r))
 
 
@@ -311,9 +320,9 @@ def verify():
     im = re.search(r"m_IsMultiAtlasTexturesEnabled:\s*(\d+)", t)
     print("verify sourceOTF=%s popMode=%s isMulti=%s  %s"
           % (src_ok, pm.group(1) if pm else "?", im.group(1) if im else "?",
-             "OK" if src_ok and pm and pm.group(1) == "0" and im and im.group(1) == "1" else "BAD"))
-    if not (src_ok and pm and pm.group(1) == "0"):
-        raise SystemExit("FATAL: unifont 不是 Static，TMP 会重建图集")
+             "OK" if src_ok and pm and pm.group(1) == "1" and im and im.group(1) == "1" else "BAD"))
+    if not (src_ok and pm and pm.group(1) == "1"):
+        raise SystemExit("FATAL: unifont 不是 Dynamic，静态空表会一个字形都画不出来")
     meta = P("Assets", "Texture2D", ATLAS_NAME + ".meta")
     if os.path.exists(meta):
         mt = open(meta, encoding="utf-8", errors="replace").read()
