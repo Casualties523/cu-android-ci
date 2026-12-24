@@ -176,70 +176,74 @@ def main():
         png_names.append(name)
     print(f"[bake] 图集已写出: {png_names}", flush=True)
 
-    # ---- 生成 asset ----
+    # ---- 生成 asset：每张图集一个独立 FontAsset（单图集，靠 fallback 平铺串联）----
+    # 原因：TMP 的 TMP_MaterialManager.GetFallbackMaterial(源材质, 目标材质) 只搬运一张
+    # _MainTex。中文全部走 fallback 时，不管字形在第几张图集，都会用第 0 张采样 —— 于是
+    # 每个字都在 atlas0 里按错误坐标取到别的字（r47/r48 全乱的根因）。
+    # 拆成 N 个单图集 asset，每个只引用自己那张图集，fallback material 各自正确。
     tpl = open(template, encoding='utf-8').read()
     head = tpl.split("  m_GlyphTable:")[0]
     tail = tpl[tpl.index("  m_AtlasWidth:"):]
 
-    # head 里替换图集尺寸与 population mode
     head = re.sub(r'(m_AtlasPopulationMode:\s*)\d+', r'\g<1>0', head)   # 0 = Static
-    head = re.sub(r'(m_Name:\s*).*', r'\g<1>unifont', head)
+    tail = re.sub(r'(m_AtlasWidth:\s*)\d+', rf'\g<1>{ATLAS}', tail)
+    tail = re.sub(r'(m_AtlasHeight:\s*)\d+', rf'\g<1>{ATLAS}', tail)
 
-    gl = ["  m_GlyphTable:"]
-    for g in glyphs:
-        gl.append(f"  - m_Index: {g['idx']}")
-        gl.append( "    m_Metrics:")
-        gl.append(f"      m_Width: {g['mw']:.6g}".rstrip('0').rstrip('.') if False else f"      m_Width: {round(g['mw'],4)}")
-        gl.append(f"      m_Height: {round(g['mh'],4)}")
-        gl.append(f"      m_HorizontalBearingX: {round(g['bx'],4)}")
-        gl.append(f"      m_HorizontalBearingY: {round(g['by'],4)}")
-        gl.append(f"      m_HorizontalAdvance: {round(g['adv'],4)}")
-        gl.append( "    m_GlyphRect:")
-        gl.append(f"      m_X: {g['rx']}")
-        gl.append(f"      m_Y: {g['ry']}")
-        gl.append(f"      m_Width: {g['rw']}")
-        gl.append(f"      m_Height: {g['rh']}")
-        gl.append( "    m_Scale: 1")
-        gl.append(f"    m_AtlasIndex: {g['atlas']}")
-        gl.append( "    m_ClassDefinitionType: 0")
-
-    cl = ["  m_CharacterTable:"]
-    for g in glyphs:
-        cl.append( "  - m_ElementType: 1")
-        cl.append(f"    m_Unicode: {g['uni']}")
-        cl.append(f"    m_GlyphIndex: {g['idx']}")
-        cl.append( "    m_Scale: 1")
-
-    alloc = []
-    for ai, rects in enumerate(used_rects):
-        alloc.append(f"  m_AtlasTextures:")
-    # 图集引用由 fix_font 替换，这里先留占位
-    al = ["  m_AtlasTextures:"]
+    made = []
     for ai in range(len(atlases)):
-        al.append(f"  - {{fileID: 2800000, guid: __ATLAS_GUID_{ai}__, type: 3}}")
-    al.append(f"  m_AtlasTextureIndex: {len(atlases)-1}")
-    al.append( "  m_IsMultiAtlasTexturesEnabled: 1")
-    al.append( "  m_ClearDynamicDataOnBuild: 0")
+        gs = [g for g in glyphs if g['atlas'] == ai]
+        if not gs:
+            continue
+        h = re.sub(r'(m_Name:\s*).*', rf'\g<1>unifont{ai}', head, count=1)
+        h = re.sub(r"(material: \{fileID: 2100000, guid: )[0-9a-f]{32}",
+                   rf"\g<1>__MAT_GUID_{ai}__", h)
 
-    # used rects / free rects：Static 模式下 TMP 只读 used，free 留空即可
-    ur = ["  m_UsedGlyphRects:"]
-    fr = ["  m_FreeGlyphRects:"]
-    for ai, rects in enumerate(used_rects):
-        for (x, y, w, h) in rects:
+        gl = ["  m_GlyphTable:"]
+        for g in gs:
+            gl.append(f"  - m_Index: {g['idx']}")
+            gl.append( "    m_Metrics:")
+            gl.append(f"      m_Width: {round(g['mw'],4)}")
+            gl.append(f"      m_Height: {round(g['mh'],4)}")
+            gl.append(f"      m_HorizontalBearingX: {round(g['bx'],4)}")
+            gl.append(f"      m_HorizontalBearingY: {round(g['by'],4)}")
+            gl.append(f"      m_HorizontalAdvance: {round(g['adv'],4)}")
+            gl.append( "    m_GlyphRect:")
+            gl.append(f"      m_X: {g['rx']}")
+            gl.append(f"      m_Y: {g['ry']}")
+            gl.append(f"      m_Width: {g['rw']}")
+            gl.append(f"      m_Height: {g['rh']}")
+            gl.append( "    m_Scale: 1")
+            gl.append( "    m_AtlasIndex: 0")
+            gl.append( "    m_ClassDefinitionType: 0")
+
+        cl = ["  m_CharacterTable:"]
+        for g in gs:
+            cl.append( "  - m_ElementType: 1")
+            cl.append(f"    m_Unicode: {g['uni']}")
+            cl.append(f"    m_GlyphIndex: {g['idx']}")
+            cl.append( "    m_Scale: 1")
+
+        al = ["  m_AtlasTextures:",
+              f"  - {{fileID: 2800000, guid: __ATLAS_GUID_{ai}__, type: 3}}",
+              "  m_AtlasTextureIndex: 0",
+              "  m_IsMultiAtlasTexturesEnabled: 0",
+              "  m_ClearDynamicDataOnBuild: 0"]
+
+        ur = ["  m_UsedGlyphRects:"]
+        for (x, y, w, hh) in used_rects[ai]:
             ur.append(f"  - m_X: {x}")
             ur.append(f"    m_Y: {y}")
             ur.append(f"    m_Width: {w}")
-            ur.append(f"    m_Height: {h}")
+            ur.append(f"    m_Height: {hh}")
+        fr = ["  m_FreeGlyphRects:"]
 
-    tail = re.sub(r'(m_AtlasWidth:\s*)\d+', rf'\g<1>{ATLAS}', tail)
-    tail = re.sub(r'(m_AtlasHeight:\s*)\d+', rf'\g<1>{ATLAS}', tail)
-    tail = re.sub(r'(m_AtlasWidth:\s*)\d+', rf'\g<1>{ATLAS}', tail)
+        out = h + "\n".join(gl) + "\n" + "\n".join(cl) + "\n" + \
+              "\n".join(al) + "\n" + "\n".join(ur) + "\n" + "\n".join(fr) + "\n" + tail
 
-    out = head + "\n".join(gl) + "\n" + "\n".join(cl) + "\n" + \
-          "\n".join(al) + "\n" + "\n".join(ur) + "\n" + "\n".join(fr) + "\n" + tail
-
-    path = os.path.join(outdir, "unifont_baked.asset")
-    open(path, "w", encoding='utf-8', newline='\n').write(out)
+        path = os.path.join(outdir, f"uf_{ai}.asset")
+        open(path, "w", encoding='utf-8', newline='\n').write(out)
+        made.append((ai, len(gs), os.path.getsize(path)))
+        print(f"[bake] uf_{ai}.asset glyphs={len(gs)} bytes={os.path.getsize(path)}", flush=True)
 
     # 统计
     cjk = len([g for g in glyphs if 0x4E00 <= g['uni'] <= 0x9FFF])
