@@ -70,15 +70,39 @@ jobs:
           $ndk = "$ap\NDK"
 
           if (-not (Test-Path "$jdk\bin\java.exe")) {
-            Write-Host 'JDK 缺失，下载 Temurin 11'
-            curl.exe -L --retry 3 -sS -o jdk.zip 'https://api.adoptium.net/v3/binary/latest/11/ga/windows/x64/jdk/hotspot/normal/eclipse'
-            Write-Host "jdk.zip bytes=$((Get-Item jdk.zip).Length)"
-            Expand-Archive -Path jdk.zip -DestinationPath jdkx -Force
-            $inner = Get-ChildItem jdkx -Directory | Select-Object -First 1
+            $src = $null
+            foreach ($c in @($env:JAVA_HOME_11_X64, $env:JAVA_HOME_17_X64, $env:JAVA_HOME_11_X86, $env:JAVA_HOME_17_X86)) {
+              if ($c -and (Test-Path "$c\bin\java.exe")) { $src = $c; break }
+            }
             New-Item -ItemType Directory -Force -Path $jdk | Out-Null
-            Copy-Item "$($inner.FullName)\*" -Destination $jdk -Recurse -Force
+            if ($src) {
+              Write-Host "JDK 用 runner 预装: $src"
+              Copy-Item "$src\*" -Destination $jdk -Recurse -Force
+            } else {
+              Write-Host 'JDK 预装缺失，走下载兜底'
+              $jurls = @(
+                'https://aka.ms/download-jdk/microsoft-jdk-11-windows-x64.zip',
+                'https://api.adoptium.net/v3/binary/latest/11/ga/windows/x64/jdk/hotspot/normal/eclipse?project=jdk',
+                'https://mirrors.tuna.tsinghua.edu.cn/Adoptium/11/jdk/x64/windows/OpenJDK11U-jdk_x64_windows_hotspot_11.0.25_9.zip'
+              )
+              $sz = 0
+              foreach ($u in $jurls) {
+                Remove-Item jdk.zip -ErrorAction SilentlyContinue
+                curl.exe -L --retry 2 --retry-delay 3 --max-time 900 -sS -o jdk.zip $u
+                $sz = 0
+                if (Test-Path jdk.zip) { $sz = (Get-Item jdk.zip).Length }
+                Write-Host "jdk try bytes=$sz from $u"
+                if ($sz -gt 50000000) { break }
+              }
+              if ($sz -le 50000000) { throw "JDK 下载失败，最大只拿到 $sz 字节" }
+              Remove-Item jdkx -Recurse -Force -ErrorAction SilentlyContinue
+              Expand-Archive -Path jdk.zip -DestinationPath jdkx -Force
+              $inner = Get-ChildItem jdkx -Directory | Select-Object -First 1
+              Copy-Item "$($inner.FullName)\*" -Destination $jdk -Recurse -Force
+            }
           }
           Write-Host ("jdk ok=" + (Test-Path "$jdk\bin\java.exe"))
+          if (-not (Test-Path "$jdk\bin\java.exe")) { throw 'JDK 不可用' }
 
           $needSdk = -not ((Test-Path "$sdk\build-tools\33.0.2\aapt2.exe") -and (Test-Path "$sdk\platforms\android-33\android.jar") -and (Test-Path "$sdk\platform-tools\adb.exe") -and (Test-Path "$sdk\cmdline-tools\6.0\bin\sdkmanager.bat"))
           if ($needSdk) {
@@ -143,14 +167,29 @@ jobs:
           Write-Host "cli bytes=$((Get-Item $cli).Length)"
           Pub "PHASE cli-ready $((Get-Item $cli).Length)"
 
+          function CliRun($argv0, $sec) {
+            $o = "$env:TEMP\cli_out.txt"; $e = "$env:TEMP\cli_err.txt"
+            Remove-Item $o, $e -ErrorAction SilentlyContinue
+            $p = Start-Process -FilePath $cli -ArgumentList $argv0 -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
+            if ($p.WaitForExit([int]($sec * 1000))) {
+              $t = ''
+              if (Test-Path $o) { $t += (Get-Content $o -Raw) }
+              if (Test-Path $e) { $t += (Get-Content $e -Raw) }
+              return [string]$t
+            }
+            try { $p.Kill() } catch {}
+            return '__TIMEOUT__'
+          }
+
           $signed = $false
           # 先试直接用缓存下来的账号凭据领授权，成功就完全不需要人工点链接
-          $pre = & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Out-String
+          $pre = CliRun @('license','activate','--personal','--accept-eula','--no-banner','--color','never') 180
           Write-Host ("pre-activate: " + ($pre -replace '\s+',' '))
           if ($pre -match 'Personal') {
             Pub ("PHASE license-from-store | " + ($pre -replace '\s+',' '))
             $signed = $true
           }
+          if ($pre -eq '__TIMEOUT__') { Pub 'PHASE pre-activate-timeout' }
           for ($rot = 1; $rot -le 8; $rot++) {
             if ($signed) { break }
             $o = "$env:TEMP\login$rot.out"; $e = "$env:TEMP\login$rot.err"
@@ -178,14 +217,14 @@ jobs:
 
             $got = $false
             for ($i = 1; $i -le 156; $i++) {
-              $a = & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Out-String
+              $a = CliRun @('license','activate','--personal','--accept-eula','--no-banner','--color','never') 40
               if ($a -match 'Personal') {
                 Write-Host "LICENSE_OK rot=$rot polls=$i"
                 Pub ("PHASE license-ok rot=" + $rot + " polls=" + $i + " | " + ($a -replace '\s+',' '))
                 $got = $true; break
               }
               if ($i -eq 1) {
-                $ac = & $cli auth accounts --no-banner --color never 2>&1 | Out-String
+                $ac = CliRun @('auth','accounts','--no-banner','--color','never') 30
                 Pub ("PHASE acct-sample | " + ($ac -replace '\s+',' '))
               }
               Start-Sleep -Seconds 5
@@ -201,9 +240,9 @@ jobs:
           }
           if (-not $signed) { Write-Host 'NOT_SIGNED_IN'; Pub 'PHASE give-up'; exit 1 }
 
-          $act = & $cli license activate --personal --accept-eula --no-banner --color never 2>&1 | Out-String
+          $act = CliRun @('license','activate','--personal','--accept-eula','--no-banner','--color','never') 120
           Write-Host $act
-          $ls = & $cli license status --no-banner --color never 2>&1 | Out-String
+          $ls = CliRun @('license','status','--no-banner','--color','never') 60
           Write-Host $ls
           Pub ("PHASE license | " + (($ls -replace '\s+',' ')))
           Get-ChildItem "$env:LOCALAPPDATA\Unity\licenses" -ErrorAction SilentlyContinue | Select Name,Length
