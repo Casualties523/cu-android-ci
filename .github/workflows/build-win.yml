@@ -270,7 +270,7 @@ jobs:
       - name: 修复语言包
         run: python ci\fix_lang.py ExportedProject
 
-      - name: 修 unifont 图集引用（中文发暗/错别字/乱码）
+      - name: 全量烘焙中文字形（2535 字形 / 7 张 2048 图集 / Static）
         run: python ci\fix_font.py ExportedProject
 
       - name: 补地形块 sprite（反导出丢 Tile 字段，世界全白）
