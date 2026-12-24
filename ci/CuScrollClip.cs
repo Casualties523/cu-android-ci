@@ -84,20 +84,10 @@ public class CuScrollClip : MonoBehaviour
                 bool want = !visible;
                 if (crs[k].cull != want) crs[k].cull = want;
             }
-            // 被 cull 的行不该再吃点击（避免误触到看不见的选项）
-            CanvasGroup cg = ch.GetComponent<CanvasGroup>();
-            if (cg == null && !visible)
-            {
-                // 只在需要时加，避免每行都塞组件
-                cg = ch.gameObject.AddComponent<CanvasGroup>();
-            }
-            if (cg != null)
-            {
-                float a = visible ? 1f : 0f;
-                if (!Mathf.Approximately(cg.alpha, a)) cg.alpha = a;
-                bool block = !visible;
-                if (cg.blocksRaycasts != block) cg.blocksRaycasts = block;
-            }
+            // 注意：这里绝对不能动 CanvasGroup / blocksRaycasts。
+            // 之前给越界行挂 CanvasGroup 并置 blocksRaycasts=false，反过来把可见行
+            // 的射线也一起挡掉了（同一行在滚动中会来回切换状态），表现就是"点不动"。
+            // cull 只影响绘制，布局和交互一律不碰。
         }
     }
 }
