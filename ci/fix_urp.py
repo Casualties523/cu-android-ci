@@ -28,6 +28,30 @@ URP_NS = (
 )
 
 
+# 这些 keyword 运行期绝不会用到，但每一个都让变体翻倍。
+# UberPost 有 11 个 multi_compile（2*2*5*4*2*2*3*2*2*2*3 = 34560 个变体），
+# 单它一次编译要 54 分钟、产物 496MB。砍掉这三个 -> 降到 1/8。
+STRIP_KEYWORDS = ("DEBUG_DISPLAY", "SCREEN_COORD_OVERRIDE", "USE_FAST_SRGB_LINEAR_CONVERSION")
+
+
+def strip_variants(path):
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+        txt = f.read()
+    out = []
+    hit = 0
+    for line in txt.splitlines(keepends=True):
+        s = line.strip()
+        if s.startswith("#pragma") and any(k in s for k in STRIP_KEYWORDS):
+            out.append("        // [cu-strip] " + s + "\n")
+            hit += 1
+        else:
+            out.append(line)
+    if hit:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join(out))
+    return hit
+
+
 def shader_name(path):
     try:
         with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
@@ -61,6 +85,7 @@ def main():
             misses.append(n)
             continue
         shutil.copyfile(src, p)
+        strip_variants(p)
         ok += 1
 
     print("[fix_urp] replaced %d  missing %d" % (ok, miss))

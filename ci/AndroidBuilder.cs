@@ -115,10 +115,10 @@ public static class AndroidBuilder
         // 后处理 shader 声明了 #pragma target 4.5，GLES3.0 编不出来 -> 后处理链断（画面亮平/发黑）。
         // Vulkan 支持 target 4.5，优先它，GLES3 兜底。
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+        // 只留 Vulkan：GLES3.0 编不了 #pragma target 4.5 的 FinalPost，而且两套 API 会让变体翻倍。
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[]
         {
-            UnityEngine.Rendering.GraphicsDeviceType.Vulkan,
-            UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3
+            UnityEngine.Rendering.GraphicsDeviceType.Vulkan
         });
         Debug.Log("[CI] gfxapis=" + string.Join(",", System.Array.ConvertAll(
             PlayerSettings.GetGraphicsAPIs(BuildTarget.Android), x => x.ToString())));
