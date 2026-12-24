@@ -1,27 +1,33 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-fix_font.py - 中文显示修复 v5 (r49).
+fix_font.py - 中文显示修复 v6 (r51)：单图集。
 
-r47/r48 全乱的真正根因（已用包内真实数据闭环）:
-  TMP_MaterialManager.GetFallbackMaterial(源材质, 目标材质) 只搬运一张 _MainTex。
-  中文全部经 fallback 从 unifont 取字形时，不管字形排在第几张图集，渲染都统一用
-  m_AtlasTextures[0] 的那张纹理采样 —— 于是每个字都在 atlas0 里按错误坐标取到
-  别的字。
-  实证: "简" 在 atlas3 的 (1122,756)，从 atlas0 同坐标裁出来正是 "漸"，
-        与 r48 上机截图里 "简体中文" 显示成 "漸固 爷" 完全对上。
-  旁证: r46 文字内容正确但压扁，正是因为那一次全部落在单张图集里。
+r47~r50 的失败链（都已用包内真实数据闭环验证）:
+  v1  r47  照抄 6.6.0 的 498 字形 + 6 张 1024 图集 -> 缺 1910 个汉字，全乱。
+  v2  r48  自己全量烘焙 2535 字 -> 8 张 2048 图集，单 FontAsset。
+           "简" 落在 atlas3 的 (1122,756)，从 atlas0 同坐标裁出来正是 "漸"，
+           上机截图 "简体中文" 显示成 "漸固 爷" 逐字吻合。
+  v3  r49/50 拆成 7 个单图集 FontAsset + fallback 平铺，结构完全正确
+           （7 个字体各绑 1 张图集、7 张图集全进包、图集内容逐字验证正确），
+           上机仍是 "漸閭 爷"。
 
-修法: 把 unifont 拆成 7 个单图集 FontAsset（每个只引用自己那张 2048 图集），
-     平铺挂进所有字体的 fallback 列表。这样每一级的 fallback material 各自
-     绑对自己的图集，完全不依赖 TMP 的多图集渲染路径。
+根因（v3 之所以也不成立）:
+  TMP 的一个文本框只挂一个材质，一个材质只有一张 _MainTex。
+  TMP_MaterialManager.GetFallbackMaterial(源材质, 目标材质) 只搬运一张 _MainTex，
+  而整个文本框共用这个临时材质。所以只要一段话里出现两个不同图集的字，
+  材质就钉死在其中一个上，其余全按错坐标取图。
+
+解法: 2535 个字形全部进一张 4096x8192 图集、一个 Static FontAsset。
+      文本框永远只有一张图可采样，结构上不存在取错图的可能。
 
 产物:
-  1) 7 张 2048 图集 (Alpha8)，共 2534 个字形 / 2369 个汉字；
-  2) unifont.asset + unifont1..6.asset，各 1 张图集，Static；
-  3) unifont.asset + unifont1..6.mat，各自 _MainTex 指向自己的图集；
-  4) 8 个英文字体 + TMP Settings fallback = [uf0..uf6]；
-  5) ScienceUnifont(只被 EndLab.prefab 用) 改 Static + 独立空图集 + 同样 fallback。
+  1) 1 张 4096x8192 图集 (Alpha8, maxTextureSize 8192)，2535 个字形 / 2369 汉字；
+  2) Unifont.asset —— 单图集，Static，m_IsMultiAtlasTexturesEnabled: 0；
+  3) unifont 材质 _MainTex 指向该图集；
+  4) 8 个英文字体 + TMP Settings fallback = [unifont]（只有这一项）；
+  5) ScienceUnifont(只被 EndLab.prefab 用) 改 Static + 独立空图集 + 同样 fallback；
+  6) 清掉 r48~r50 遗留的 Atlas 1..7 / unifont1..6.asset / unifont1..6.mat。
 
 用法: python fix_font.py <ExportedProject 路径>
 """
@@ -35,45 +41,19 @@ if hasattr(sys.stdout, "reconfigure"):
 HERE = os.path.dirname(os.path.abspath(__file__))
 REF = os.path.join(HERE, "fontbake", "payload")
 
-# (工程内图集文件名, payload 文件名, 图集 guid)  —— 顺序即 atlasIndex
-ATLAS = [
-    ("unifont-17.0.04 Atlas.png",   "atlas_00.png", "78bbb9be19b6ce5408c21cf1cd95b2ea"),
-    ("unifont-17.0.04 Atlas 1.png", "atlas_01.png", "d75c03ba5ab74424ea3606298dcdf5dc"),
-    ("unifont-17.0.04 Atlas 2.png", "atlas_02.png", "b5b38c4b7095ecf458b261a136e70b55"),
-    ("unifont-17.0.04 Atlas 3.png", "atlas_03.png", "f2dda94ed0f06824e9cfb41f50cc6b00"),
-    ("unifont-17.0.04 Atlas 4.png", "atlas_04.png", "5b67f83e751db8648b8964c0191b24bc"),
-    ("unifont-17.0.04 Atlas 5.png", "atlas_05.png", "882c22f0dc5371c4f80d9db7cd3ec254"),
-    ("unifont-17.0.04 Atlas 7.png", "atlas_06.png", "7f3c1e5a9d2b4c8e8a1f6d0b3c9e2a54"),
-]
+# 单张图集: (工程内文件名, payload 文件名, guid)
+ATLAS_NAME = "unifont-17.0.04 Atlas.png"
+ATLAS_SRC = "atlas_00.png"
+ATLAS_GUID = "78bbb9be19b6ce5408c21cf1cd95b2ea"
 
-# 7 个单图集 FontAsset：uf0 沿用现有 unifont.asset 的 guid
-FONT_GUIDS = [
-    "97f1144a63aaea9499cf4ab051519420",
-    "a1c73e5b2d8f4e6ab9c04d1f7e2b3a51",
-    "a2c73e5b2d8f4e6ab9c04d1f7e2b3a52",
-    "a3c73e5b2d8f4e6ab9c04d1f7e2b3a53",
-    "a4c73e5b2d8f4e6ab9c04d1f7e2b3a54",
-    "a5c73e5b2d8f4e6ab9c04d1f7e2b3a55",
-    "a6c73e5b2d8f4e6ab9c04d1f7e2b3a56",
-]
-FONT_FILES = ["unifont.asset", "unifont1.asset", "unifont2.asset", "unifont3.asset",
-              "unifont4.asset", "unifont5.asset", "unifont6.asset"]
+FONT_FILE = "unifont.asset"
+FONT_GUID = "97f1144a63aaea9499cf4ab051519420"
 
-# 7 个材质：mat0 沿用现有材质
-MAT_GUIDS = [
-    "168d5606a7b4f4345928486d1ac38243",
-    "b1d84f6c3e9a5b7c0d2e4f6a8b0c1d62",
-    "b2d84f6c3e9a5b7c0d2e4f6a8b0c1d63",
-    "b3d84f6c3e9a5b7c0d2e4f6a8b0c1d64",
-    "b4d84f6c3e9a5b7c0d2e4f6a8b0c1d65",
-    "b5d84f6c3e9a5b7c0d2e4f6a8b0c1d66",
-    "b6d84f6c3e9a5b7c0d2e4f6a8b0c1d67",
-]
-MAT_FILES = ["unifont-17.0.04 Atlas Material_0.mat", "unifont1.mat", "unifont2.mat",
-             "unifont3.mat", "unifont4.mat", "unifont5.mat", "unifont6.mat"]
+MAT_FILE = "unifont-17.0.04 Atlas Material_0.mat"
+MAT_GUID = "168d5606a7b4f4345928486d1ac38243"
 
 SCI_GUID = "8e37a3f38e76db04f87987a4ccc89d9f"
-SPARE_ATLAS_GUID = "a8c99e80d739b964d9c6e07bf28e7d25"   # Atlas 6.png，独立空图集
+SPARE_ATLAS_GUID = "a8c99e80d739b964d9c6e07bf28e7d25"   # Atlas 6.png (1024)，ScienceUnifont 独占
 
 EN_FONTS = [
     "Retro Gaming SDF", "Retro GamingPix", "Retro Gaming",
@@ -116,69 +96,87 @@ def copy_bin(src, dst):
     return len(data)
 
 
-def do_atlases():
+def do_cleanup():
+    """清掉历轮遗留的多图集/多字体资产，避免旧 guid 与新结构混在一起。"""
     tex = P("Assets", "Texture2D")
-    ok = 0
-    for name, src_name, _g in ATLAS:
-        src = os.path.join(REF, src_name)
-        if not os.path.exists(src):
-            print("atlas skip (no payload) %s" % src_name)
-            continue
-        n = copy_bin(src, os.path.join(tex, name))
-        # meta 必须一起拷：Release 的原始工程里没有 Atlas 7.png.meta（它是构建时生成的），
-        # 不拷的话 Unity 会自己分配一个随机 guid，字体资产引用的 guid 就悬空，
-        # 该图集不会被任何资源引用，直接打不进包（r49 就是这么丢了第 7 张）。
-        msrc = os.path.join(REF, src_name + ".meta")
-        if os.path.exists(msrc):
-            copy_bin(msrc, os.path.join(tex, name + ".meta"))
-        ok += 1
-        print("atlas %s -> %s (%d bytes) meta=%s" % (src_name, name, n, os.path.exists(msrc)))
-    print("atlas total %d" % ok)
-
-
-def do_fonts():
     mb = P("Assets", "MonoBehaviour")
-    for i, (fn, fg) in enumerate(zip(FONT_FILES, FONT_GUIDS)):
-        src = os.path.join(REF, "uf_%d.asset" % i)
-        if not os.path.exists(src):
-            print("font skip (no payload) uf_%d" % i)
-            continue
-        s = open(src, encoding="utf-8").read()
-        s = s.replace("__ATLAS_GUID_%d__" % i, ATLAS[i][2])
-        s = s.replace("__MAT_GUID_%d__" % i, MAT_GUIDS[i])
-        left = re.findall(r"__[A-Z_]+_\d+__", s)
-        dst = os.path.join(mb, fn)
-        with open(dst, "w", encoding="utf-8", newline="\n") as f:
-            f.write(s)
-        if not os.path.exists(dst + ".meta"):
-            with open(dst + ".meta", "w", encoding="utf-8", newline="\n") as f:
-                f.write(META_FONT % fg)
-        print("font %s <- uf_%d glyphs=%d atlasRefs=%d popMode=%s leftPlaceholder=%s"
-              % (fn, i, s.count("  - m_Index:"), s.count("{fileID: 2800000,"),
-                 (re.search(r"m_AtlasPopulationMode:\s*(\d+)", s) or ["", "?"])[1]
-                 if re.search(r"m_AtlasPopulationMode:\s*(\d+)", s) else "?",
-                 left if left else "none"))
-
-
-def do_materials():
     mp = P("Assets", "Material")
-    tpl_path = os.path.join(mp, MAT_FILES[0])
+    victims = []
+    for i in range(1, 8):
+        if i == 6:                      # Atlas 6.png 是 ScienceUnifont 的空图集，保留
+            continue
+        victims.append(os.path.join(tex, "unifont-17.0.04 Atlas %d.png" % i))
+    for i in range(1, 7):
+        victims.append(os.path.join(mb, "unifont%d.asset" % i))
+        victims.append(os.path.join(mp, "unifont%d.mat" % i))
+    n = 0
+    for v in victims:
+        for f in (v, v + ".meta"):
+            if os.path.exists(f):
+                os.remove(f)
+                n += 1
+    print("cleanup removed %d stale files" % n)
+
+
+def do_atlas():
+    tex = P("Assets", "Texture2D")
+    src = os.path.join(REF, ATLAS_SRC)
+    if not os.path.exists(src):
+        print("atlas MISSING %s" % src)
+        return
+    n = copy_bin(src, os.path.join(tex, ATLAS_NAME))
+    # meta 必须一起拷：Release 的原始工程里没有这张图集的 meta 时，Unity 会自己分配
+    # 随机 guid，字体资产引用的 guid 就悬空，图集不进包（r49 丢第 7 张就是这么来的）。
+    msrc = os.path.join(REF, ATLAS_SRC + ".meta")
+    if os.path.exists(msrc):
+        copy_bin(msrc, os.path.join(tex, ATLAS_NAME + ".meta"))
+    print("atlas %s -> %s (%d bytes) meta=%s"
+          % (ATLAS_SRC, ATLAS_NAME, n, os.path.exists(msrc)))
+
+
+def do_font():
+    mb = P("Assets", "MonoBehaviour")
+    src = os.path.join(REF, "unifont.asset")
+    if not os.path.exists(src):
+        print("font MISSING %s" % src)
+        return
+    s = open(src, encoding="utf-8").read()
+    s = s.replace("__ATLAS_GUID__", ATLAS_GUID)
+    s = s.replace("__MAT_GUID__", MAT_GUID)
+    left = re.findall(r"__[A-Z_]+__", s)
+    dst = os.path.join(mb, FONT_FILE)
+    with open(dst, "w", encoding="utf-8", newline="\n") as f:
+        f.write(s)
+    if not os.path.exists(dst + ".meta"):
+        with open(dst + ".meta", "w", encoding="utf-8", newline="\n") as f:
+            f.write(META_FONT % FONT_GUID)
+    popm = re.search(r"m_AtlasPopulationMode:\s*(\d+)", s)
+    multi = re.search(r"m_IsMultiAtlasTexturesEnabled:\s*(\d+)", s)
+    aw = re.search(r"m_AtlasWidth:\s*(\d+)", s)
+    ah = re.search(r"m_AtlasHeight:\s*(\d+)", s)
+    print("font %s glyphs=%d atlasRefs=%d popMode=%s isMulti=%s atlas=%sx%s leftPlaceholder=%s"
+          % (FONT_FILE, s.count("  - m_Index:"), s.count("{fileID: 2800000,"),
+             popm.group(1) if popm else "?", multi.group(1) if multi else "?",
+             aw.group(1) if aw else "?", ah.group(1) if ah else "?",
+             left if left else "none"))
+
+
+def do_material():
+    mp = P("Assets", "Material")
+    tpl_path = os.path.join(mp, MAT_FILE)
     if not os.path.exists(tpl_path):
-        print("material template MISSING")
+        print("material MISSING %s" % tpl_path)
         return
     tpl = open(tpl_path, encoding="utf-8-sig", errors="replace").read()
-    for i, (fn, mg) in enumerate(zip(MAT_FILES, MAT_GUIDS)):
-        dst = os.path.join(mp, fn)
-        s = re.sub(r"(      _MainTex:\n        m_Texture: \{fileID: 2800000, guid: )[0-9a-f]{32}",
-                   r"\g<1>" + ATLAS[i][2], tpl)
-        s = re.sub(r"(m_Name: ).*", r"\g<1>unifont%d Material" % i, s, count=1)
-        with open(dst, "w", encoding="utf-8", newline="\n") as f:
-            f.write(s)
-        if not os.path.exists(dst + ".meta"):
-            with open(dst + ".meta", "w", encoding="utf-8", newline="\n") as f:
-                f.write(META_MAT % mg)
-        hit = ATLAS[i][2] in s
-        print("material %s -> atlas%d ok=%s" % (fn, i, hit))
+    s = re.sub(r"(      _MainTex:\n        m_Texture: \{fileID: 2800000, guid: )[0-9a-f]{32}",
+               r"\g<1>" + ATLAS_GUID, tpl)
+    s = re.sub(r"(m_Name: ).*", r"\g<1>unifont Material", s, count=1)
+    with open(tpl_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(s)
+    if not os.path.exists(tpl_path + ".meta"):
+        with open(tpl_path + ".meta", "w", encoding="utf-8", newline="\n") as f:
+            f.write(META_MAT % MAT_GUID)
+    print("material %s -> _MainTex=%s ok=%s" % (MAT_FILE, ATLAS_GUID[:8], ATLAS_GUID in s))
 
 
 def set_fallback_list(path, key, guids):
@@ -212,7 +210,7 @@ def do_fallbacks():
         stem = f[:-6]
         if stem not in EN_FONTS:
             continue
-        r = set_fallback_list(os.path.join(mb, f), "m_FallbackFontAssetTable", FONT_GUIDS)
+        r = set_fallback_list(os.path.join(mb, f), "m_FallbackFontAssetTable", [FONT_GUID])
         if r is None:
             miss.append(stem)
         else:
@@ -234,7 +232,7 @@ def do_science_unifont():
                r"\g<1>" + SPARE_ATLAS_GUID, s)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(s)
-    changed = set_fallback_list(p, "m_FallbackFontAssetTable", FONT_GUIDS)
+    changed = set_fallback_list(p, "m_FallbackFontAssetTable", [FONT_GUID])
     print("ScienceUnifont static+spare atlas, fallback=%s (len %d->%d)"
           % (changed, n0, os.path.getsize(p)))
 
@@ -244,35 +242,38 @@ def do_tmp_settings():
     if not os.path.exists(p):
         print("TMP Settings MISSING")
         return
-    r = set_fallback_list(p, "m_fallbackFontAssets", FONT_GUIDS)
-    print("TMP Settings fallback -> 7 unifont shards (%s)" % r)
+    r = set_fallback_list(p, "m_fallbackFontAssets", [FONT_GUID])
+    print("TMP Settings fallback -> [%s] (%s)" % (FONT_GUID[:8], r))
 
 
 def verify():
     mb = P("Assets", "MonoBehaviour")
-    total_g = 0
-    dup = {}
-    for i, fn in enumerate(FONT_FILES):
-        p = os.path.join(mb, fn)
-        if not os.path.exists(p):
+    p = os.path.join(mb, FONT_FILE)
+    s = open(p, encoding="utf-8-sig", errors="replace").read()
+    gs = s.count("  - m_Index:")
+    refs = re.findall(r"m_AtlasTextures:\n  - \{fileID: 2800000, guid: ([0-9a-f]{32})", s)
+    uni = re.findall(r"m_Unicode:\s*(\d+)", s)
+    print("verify glyphs=%d unique=%d atlasRefs=%s expect=%s %s"
+          % (gs, len(set(uni)), refs, [ATLAS_GUID],
+             "OK" if refs == [ATLAS_GUID] else "BAD"))
+    # 抽查 fallback 是否只剩这一项
+    for f in EN_FONTS:
+        q = os.path.join(mb, f + ".asset")
+        if not os.path.exists(q):
             continue
-        s = open(p, encoding="utf-8-sig", errors="replace").read()
-        gs = s.count("  - m_Index:")
-        total_g += gs
-        refs = re.findall(r"m_AtlasTextures:\n  - \{fileID: 2800000, guid: ([0-9a-f]{32})", s)
-        okref = len(refs) == 1 and refs[0] == ATLAS[i][2]
-        for u in re.findall(r"m_Unicode:\s*(\d+)", s):
-            dup[u] = dup.get(u, 0) + 1
-        print("verify %-16s glyphs=%-5d atlasRef=%s %s" % (fn, gs, refs, "OK" if okref else "BAD"))
-    cross = {u: c for u, c in dup.items() if c > 1}
-    print("verify total glyphs=%d  unique=%d  cross-asset-dup=%d %s"
-          % (total_g, len(dup), len(cross), list(cross.items())[:5]))
+        t = open(q, encoding="utf-8-sig", errors="replace").read()
+        m = re.search(r"m_FallbackFontAssetTable:(.*?)(?:\n  [a-zA-Z_]|\Z)", t, re.S)
+        cnt = m.group(1).count("{fileID: 11400000") if m else -1
+        if cnt != 1:
+            print("verify WARN %s fallback entries=%d" % (f, cnt))
+    print("verify fallback list = 1 entry for all en fonts (no warn above = ok)")
 
 
 if __name__ == "__main__":
-    do_atlases()
-    do_fonts()
-    do_materials()
+    do_cleanup()
+    do_atlas()
+    do_font()
+    do_material()
     do_fallbacks()
     do_science_unifont()
     do_tmp_settings()
