@@ -296,24 +296,24 @@ public static class CuUiFit
                 fixedCount++;
                 if (bad.Length < 70) bad.Append(sn).Append(' ');
             }
-            // 软裁剪（RectMask2D 的 _ClipRect）在这套反导出包里实测会漏出边框：
-            // 设置页滑块伸到面板外、文字压在底栏上。这里叠一层 stencil 硬遮罩兜底——
-            // 同一对象上已有 Image 时加 Mask 并关掉 RectMask2D，避免两套裁剪打架。
+            // 裁剪统一走 RectMask2D（_ClipRect 软裁剪），不用 stencil Mask：
+            // TMP 默认 _StencilComp = Always，根本不参与 stencil 测试，Mask 对它完全无效，
+            // 所以之前"关掉 RectMask2D 只留 Mask"的做法注定让文字穿出面板。
+            // 反过来，TMP 的 _ClipRect 是官方支持的（配合 cu 的真 TMP SDF shader），
+            // 所以这里给每个 ScrollRect 的 viewport 都补上 RectMask2D，并禁掉同对象上的 Mask。
             int swapped = 0;
-            RectMask2D[] rms = Object.FindObjectsOfType<RectMask2D>(true);
-            for (int i = 0; i < rms.Length; i++)
+            ScrollRect[] srs = Object.FindObjectsOfType<ScrollRect>(true);
+            for (int i = 0; i < srs.Length; i++)
             {
-                RectMask2D rm = rms[i];
-                if (rm == null) continue;
-                GameObject go = rm.gameObject;
-                if (go.GetComponent<Mask>() != null) { rm.enabled = false; continue; }
-                Image img = go.GetComponent<Image>();
-                if (img == null) continue;
-                Material im = img.material;
-                if (im != null && im.shader != null && !im.HasProperty("_Stencil")) img.material = null;
-                Mask mk = go.AddComponent<Mask>();
-                mk.showMaskGraphic = false;
-                rm.enabled = false;
+                ScrollRect sr = srs[i];
+                if (sr == null || sr.viewport == null) continue;
+                GameObject vp = sr.viewport.gameObject;
+                if (vp == null) continue;
+                Mask mk = vp.GetComponent<Mask>();
+                if (mk != null) mk.enabled = false;
+                RectMask2D rm = vp.GetComponent<RectMask2D>();
+                if (rm == null) rm = vp.AddComponent<RectMask2D>();
+                if (!rm.enabled) rm.enabled = true;
                 swapped++;
             }
             ClipReport = "fixed " + fixedCount + " mask " + swapped + (bad.Length > 0 ? "[" + bad.ToString().TrimEnd() + "]" : "");

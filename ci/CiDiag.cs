@@ -18,7 +18,8 @@ public class CiDiag : MonoBehaviour
     private static readonly List<Entry> entries = new List<Entry>();
     private static int errCount;
     private static int warnCount;
-    private bool show = true;
+    // 诊断面板默认关闭。三指呼出手势已移除（误触率高），仅在需要排障时改回 true 重新出包。
+    private bool show = false;
     private float tapTime = -1f;
 
     /// <summary>语言包实际命中来源（Resources / APK assets / miss），由 Locale 的 CI 回退块写入。</summary>
@@ -110,19 +111,7 @@ public class CiDiag : MonoBehaviour
 
     private void Update()
     {
-        if (Input.touchCount >= 3)
-        {
-            if (tapTime < 0f) tapTime = Time.unscaledTime;
-            else if (Time.unscaledTime - tapTime > 0.35f)
-            {
-                show = !show;
-                tapTime = -1f;
-            }
-        }
-        else
-        {
-            tapTime = -1f;
-        }
+        // 三指切换诊断面板的手势已移除。show 固定 false，面板不再出现。
         if (Time.unscaledTime >= uiNext)
         {
             uiNext = Time.unscaledTime + 3f;

@@ -111,17 +111,7 @@ public class CuFilter : MonoBehaviour
 
     private void Update()
     {
-        if (Input.touchCount >= 3)
-        {
-            if (held < 0f) held = Time.unscaledTime;
-            else if (Time.unscaledTime - held > 0.8f)
-            {
-                show = !show;
-                held = -1f;
-            }
-        }
-        else held = -1f;
-
+        // 三指呼出手势已移除（用户要求去掉 3 指/4 指手势），面板只能靠 Enabled 代码开关。
         // 只在游戏世界里启用：主菜单（PreGen）是已经验收过的那一版，不要被滤镜改掉
         bool inWorld = Enabled && SceneManager.GetActiveScene().name == "SampleScene";
         if (dirty || inWorld != _lastOn) { Push(inWorld); dirty = false; }
