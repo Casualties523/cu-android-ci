@@ -1,0 +1,7 @@
+{
+  "name": "com.unity.shadergraph",
+  "version": "14.0.12",
+  "displayName": "Shader Graph (library headers only)",
+  "unity": "2022.3",
+  "description": "Trimmed: only ShaderGraphLibrary hlsl headers, so URP shader includes resolve. C# comes from Assets/Plugins."
+}

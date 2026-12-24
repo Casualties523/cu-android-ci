@@ -1,0 +1,7 @@
+{
+  "name": "com.unity.render-pipelines.universal-config",
+  "version": "14.0.9",
+  "displayName": "Universal RP Config (shader headers only)",
+  "unity": "2022.3",
+  "description": "Trimmed: only Runtime/ShaderConfig.cs.hlsl is kept, C# types come from Assets/Plugins."
+}
