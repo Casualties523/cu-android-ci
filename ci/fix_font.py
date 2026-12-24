@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""fix_font.py —— 让 unifont（中文 fallback）回到「单张空白图集 + 动态生成」的正确状态。
+"""
+fix_font.py —— 中文显示修复（r46 重写）。
 
-现象（r34 上机）：中文能显示，但形近字错位、同一段里字大小不一、部分直接乱码；
-英文（走 RetroGamingFIXED 主字体）完全正常。
+历史教训（r34→r45 反复踩的坑）：
+  1) 最初 m_AtlasTextures 有 7 张悬空/旧图集，TMP 把新字分配到 atlas[1..6]，
+     采样到旧图集里别的字的像素 → 形近字错位、大小不一。
+  2) 上一版把图集收敛成 1 张，并把那张 PNG 物理清空成全透明，
+     想让 unifont 从空白开始动态铺字。
+     但 ScienceUnifont 和 unifont **共用同一张图集**（guid 78bbb9be…），
+     ScienceUnifont 里 589 个已烘焙字形的 UV 全部指向这张图，
+     图一清空 → 所有中文采样空白/错位 → 界面出现大量「溧」和空白块。
 
-根因（已用 XiaoQ 参考包证死）：
-  - 正确配置（XiaoQ 原包）：unifont.asset 的 m_AtlasTextures 只有 1 个槽位，
-    指向的 unifont-17.0.04 Atlas.png 是基本空白的起始图集（非零 alpha 仅 0.15%），
-    glyph/char 表为空，TMP 运行时从 (0,0) 动态铺字，满了自己再建新图集。
-  - 我们的反导出包：m_AtlasTextures 指向悬空 guid 8f8d5313…；fix_render 的
-    tmp_font_fix 又按名字前缀把 7 张图集（Atlas / Atlas 1~6，都是原版烘焙过的、
-    非零 alpha 60%+ 的旧图集）全部塞回 m_AtlasTextures。
-    TMP 于是认为这些图集里已有字形，把新字符分配到 atlas[1..6] 上，
-    采样到的是旧图集里「别的字」的像素 → 形近字错位、大小不一、乱码。
-
-修法：
-  1) m_AtlasTextures 收敛成 1 条，指向 unifont-17.0.04 Atlas.png；
-  2) m_AtlasPopulationMode=1(Dynamic)、m_AtlasTextureIndex=0；
-  3) 把这张 Atlas.png 物理重写成 1024x1024 全透明，保证起始图集干净。
+现在的做法（单一中文 fallback，避免两个 FontAsset 抢一张图）：
+  1) 选 ScienceUnifont 作为唯一中文 fallback（它的源字体 unifont-17.0.04.otf 有效，
+     动态模式能覆盖全部 CJK）。
+  2) 清空它的 m_GlyphTable / m_CharacterTable / m_UsedGlyphRects，
+     让 TMP 运行时从干净图集重新生成（旧表指向已清空的图，留着只会错位）。
+  3) 图集 1024 → 2048，并开启多图集，中文几千字才不会反复建图。
+  4) 给所有英文字体（Retro Gaming SDF / Retro GamingPix / RetroGamingFixed /
+     ExpSpeak / ConsoleFont / LiquidCrystal / NotoAscii / Retro Gaming）
+     把 m_FallbackFontAssetTable 指向 ScienceUnifont。
+  5) TMP Settings 的全局 fallback 也换成 ScienceUnifont（原来指向 unifont）。
+  6) unifont.asset 保留但不再被引用，避免它继续往共享图集里写。
 
 用法: python fix_font.py <ExportedProject 路径>
 """
@@ -28,14 +32,28 @@ import sys
 import struct
 import zlib
 
-REAL = "78bbb9be19b6ce5408c21cf1cd95b2ea"  # Texture2D/unifont-17.0.04 Atlas.png
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+CHINESE_GUID = "8e37a3f38e76db04f87987a4ccc89d9f"   # ScienceUnifont
 ATLAS_REL = os.path.join("Assets", "Texture2D", "unifont-17.0.04 Atlas.png")
-FONTS = ["unifont.asset", "ScienceUnifont.asset"]
-SIZE = 1024
+SIZE = 2048
+
+# 需要挂中文 fallback 的英文字体（文件名，不含 .asset）
+EN_FONTS = [
+    "Retro Gaming SDF",
+    "Retro GamingPix",
+    "Retro Gaming",
+    "RetroGamingFixed",
+    "ExpSpeak",
+    "ConsoleFont",
+    "LiquidCrystal-BoldItalic SDF",
+    "NotoAscii",
+]
 
 
 def blank_png(w=SIZE, h=SIZE):
-    """生成 w*h 的全透明 RGBA PNG（纯标准库，不依赖 PIL）。"""
+    """生成 w*h 全透明 RGBA PNG（纯标准库，不依赖 PIL）。"""
     row = b"\x00" + b"\x00\x00\x00\x00" * w
     raw = row * h
 
@@ -50,64 +68,135 @@ def blank_png(w=SIZE, h=SIZE):
     return out
 
 
-def fix_asset(p):
+def replace_block(lines, key, new_lines):
+    """把 '  key:' 整个块（含其多行列表值）替换成 new_lines。返回 (lines, hits)。"""
+    out = []
+    i = 0
+    n = len(lines)
+    hit = 0
+    head = "  " + key + ":"
+    while i < n:
+        line = lines[i]
+        if line.startswith(head):
+            out.extend(new_lines)
+            hit += 1
+            i += 1
+            # 吃掉该键的续行：缩进更深，或 '  - ' 列表项（但遇到同级的 '  xxx:' 就停）
+            while i < n:
+                nxt = lines[i]
+                if nxt.strip() == "":
+                    i += 1
+                    continue
+                if nxt.startswith("    ") or nxt.startswith("  - "):
+                    i += 1
+                    continue
+                break
+            continue
+        out.append(line)
+        i += 1
+    return out, hit
+
+
+def fix_chinese_font(p):
+    """ScienceUnifont：清空烘焙表 -> 干净图集 -> 动态重新生成。"""
     with open(p, "r", encoding="utf-8-sig", errors="replace") as f:
-        t = f.read()
-    orig = t
+        lines = f.read().split("\n")
 
-    # 1) m_AtlasTextures 收敛成单条
-    m = re.search(r"(  m_AtlasTextures:\n)((?:  - [^\n]*\n)+)", t)
-    if m:
-        n = t[m.start(2):m.end(2)].count("- {fileID")
-        if n != 1:
-            t = (t[:m.start(2)]
-                 + "  - {fileID: 2800000, guid: %s, type: 3}\n" % REAL
-                 + t[m.end(2):])
-            print("  atlas slots %d -> 1" % n)
+    lines, h1 = replace_block(lines, "m_GlyphTable", ["  m_GlyphTable: []"])
+    lines, h2 = replace_block(lines, "m_CharacterTable", ["  m_CharacterTable: []"])
+    lines, h3 = replace_block(lines, "m_UsedGlyphRects", ["  m_UsedGlyphRects: []"])
+    lines, h4 = replace_block(lines, "m_FreeGlyphRects", [
+        "  m_FreeGlyphRects:",
+        "  - m_X: 0",
+        "    m_Y: 0",
+        "    m_Width: %d" % (SIZE - 1),
+        "    m_Height: %d" % (SIZE - 1),
+    ])
 
-    # 2) 所有纹理槽 guid 统一指向真实图集
-    t = re.sub(r"(- \{fileID: 2800000, guid: )[0-9a-f]{32}",
-               lambda mm: mm.group(1) + REAL, t)
+    text = "\n".join(lines)
+    text = re.sub(r"(m_AtlasWidth: )\d+", r"\g<1>%d" % SIZE, text)
+    text = re.sub(r"(m_AtlasHeight: )\d+", r"\g<1>%d" % SIZE, text)
+    text = re.sub(r"(m_AtlasPopulationMode: )\d+", r"\g<1>1", text)
+    text = re.sub(r"(m_AtlasTextureIndex: )\d+", r"\g<1>0", text)
+    text = re.sub(r"(m_IsMultiAtlasTexturesEnabled: )\d+", r"\g<1>1", text)
+    text = re.sub(r"(m_ClearDynamicDataOnBuild: )\d+", r"\g<1>0", text)
 
-    # 3) 保持动态生成 + 起始槽 0
-    t = re.sub(r"(m_AtlasPopulationMode: )\d+", r"\g<1>1", t)
-    t = re.sub(r"(m_AtlasTextureIndex: )\d+", r"\g<1>0", t)
-
-    # 4) 允许运行时扩容（中文几千字必然超过一张 1024 图集）
-    t = re.sub(r"(m_IsMultiAtlasTexturesEnabled: )\d+", r"\g<1>1", t)
-
-    if t != orig:
-        with open(p, "w", encoding="utf-8", newline="\n") as f:
-            f.write(t)
-        return True
-    return False
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    print("  ScienceUnifont cleared(glyph=%d char=%d used=%d free=%d) atlas=%dx%d"
+          % (h1, h2, h3, h4, SIZE, SIZE))
+    return h1 + h2 + h3 + h4
 
 
-def main():
-    root = sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"
+def set_fallback(p, guid, label):
+    with open(p, "r", encoding="utf-8-sig", errors="replace") as f:
+        lines = f.read().split("\n")
+    new_block = [
+        "  m_FallbackFontAssetTable:",
+        "  - {fileID: 11400000, guid: %s, type: 2}" % guid,
+    ]
+    lines, hit = replace_block(lines, "m_FallbackFontAssetTable", new_block)
+    if not hit:
+        print("  WARN %s has no m_FallbackFontAssetTable" % label)
+        return 0
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+    return 1
+
+
+def fix_tmp_settings(p):
+    with open(p, "r", encoding="utf-8-sig", errors="replace") as f:
+        lines = f.read().split("\n")
+    new_block = [
+        "  m_fallbackFontAssets:",
+        "  - {fileID: 11400000, guid: %s, type: 2}" % CHINESE_GUID,
+    ]
+    lines, hit = replace_block(lines, "m_fallbackFontAssets", new_block)
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+    return hit
+
+
+def main(root):
     mb = os.path.join(root, "Assets", "MonoBehaviour")
     if not os.path.isdir(mb):
-        print("[fix_font] WARN no MonoBehaviour dir:", mb)
+        print("[fix_font] WARN no MonoBehaviour dir: " + mb)
         return 1
 
-    for name in FONTS:
-        p = os.path.join(mb, name)
-        if not os.path.exists(p):
-            print("[fix_font] skip %s (absent)" % name)
-            continue
-        ch = fix_asset(p)
-        print("[fix_font] %s %s" % (name, "rewritten" if ch else "unchanged"))
+    # 1) 中文主字体：清表 + 扩图 + 动态
+    su = os.path.join(mb, "ScienceUnifont.asset")
+    if os.path.exists(su):
+        fix_chinese_font(su)
+    else:
+        print("[fix_font] MISS ScienceUnifont.asset")
 
+    # 2) 英文字体挂中文 fallback
+    hooked = 0
+    for name in EN_FONTS:
+        p = os.path.join(mb, name + ".asset")
+        if not os.path.exists(p):
+            print("  skip %s (absent)" % name)
+            continue
+        hooked += set_fallback(p, CHINESE_GUID, name)
+        print("  fallback -> ScienceUnifont : %s" % name)
+    print("[fix_font] fallback hooked %d font(s)" % hooked)
+
+    # 3) 全局 fallback 换成 ScienceUnifont
+    ts = os.path.join(root, "Assets", "Resources", "TMP Settings.asset")
+    if os.path.exists(ts):
+        h = fix_tmp_settings(ts)
+        print("[fix_font] TMP Settings fallback -> ScienceUnifont (%d)" % h)
+
+    # 4) 重置成 2048 空白图集
     png = os.path.join(root, ATLAS_REL)
-    if os.path.exists(png) or os.path.isdir(os.path.dirname(png)):
+    if os.path.isdir(os.path.dirname(png)):
         with open(png, "wb") as f:
             f.write(blank_png())
-        print("[fix_font] atlas blanked: %s (%dx%d transparent)"
-              % (ATLAS_REL, SIZE, SIZE))
+        print("[fix_font] atlas reset: %s (%dx%d transparent)" % (ATLAS_REL, SIZE, SIZE))
     else:
-        print("[fix_font] WARN atlas png not found:", png)
+        print("[fix_font] WARN atlas dir missing: " + os.path.dirname(png))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"))
