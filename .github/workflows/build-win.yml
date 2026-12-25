@@ -329,6 +329,27 @@ jobs:
           Copy-Item ci\CuModsPanel.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModsPanel.cs -Force
           Copy-Item ci\CuModAssets.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModAssets.cs -Force
           Copy-Item ci\CuRes.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRes.cs -Force
+          Copy-Item ci\CuRowClip.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRowClip.cs -Force
+          # IL2CPP 兜底：我们这几个类只靠 RuntimeInitializeOnLoadMethod / 反射入口活着，
+          # 没被任何游戏代码静态引用，Managed Stripping 有机会把它们整类删掉。
+          # link.xml 显式保留，避免「改了 C# 但实机毫无反应」这类假象。
+          $link = @(
+            '<linker>',
+            '  <assembly fullname="Assembly-CSharp">',
+            '    <type fullname="CuRowClip" preserve="all" />',
+            '    <type fullname="CuUiFit" preserve="all" />',
+            '    <type fullname="CuScrollClip" preserve="all" />',
+            '    <type fullname="CuRes" preserve="all" />',
+            '    <type fullname="CuModsPanel" preserve="all" />',
+            '    <type fullname="CuFilter" preserve="all" />',
+            '    <type fullname="CuCursor" preserve="all" />',
+            '    <type fullname="CuSettingsScroll" preserve="all" />',
+            '    <type fullname="CiDiag" preserve="all" />',
+            '  </assembly>',
+            '</linker>'
+          )
+          Set-Content -Path ExportedProject\Assets\link.xml -Value $link -Encoding UTF8
+          "rowclip=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\CuRowClip.cs -Pattern 'class CuRowClip').Count) link_url=$((Get-Item ExportedProject\Assets\link.xml).Length)"
           New-Item -ItemType Directory -Force -Path ExportedProject\Packages | Out-Null
           Copy-Item ci\urp\* ExportedProject\Packages\ -Recurse -Force
           Copy-Item ci\CuFilter.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuFilter.cs -Force
