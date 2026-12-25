@@ -237,6 +237,91 @@ SH_SPRITE = r'''Shader "%(NAME)s"
 }
 '''
 
+# 渐进破坏：靠 _Progress 把「完好 → 裂纹 → 破损」三张贴图叠出来。
+# 反导出后这一层整个丢了，方块/荆棘背被打时没有任何外观变化，
+# 只有血条到 0.5 才炸一次 —— 就是玩家说的"受击反馈没有"。
+# _Progress 的量纲不统一：ElderThornbackBehaviour 写的是 (6000-health)/6000*8（0~8），
+# 其它地方可能是 0~1，所以 >1 就按 8 段折算。
+SH_DESTRUCT = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        [NoScaleOffset] _MainTex ("_MainTex", 2D) = "white" {}
+        [NoScaleOffset] _SecondTex ("_SecondTex", 2D) = "white" {}
+        [NoScaleOffset] _ThirdTex ("_ThirdTex", 2D) = "white" {}
+        _Progress ("Progress", Float) = 0
+        _Color ("Tint", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t
+            {
+                float4 vertex : POSITION;
+                float4 color  : COLOR;
+                float2 uv     : TEXCOORD0;
+            };
+
+            struct v2f
+            {
+                float4 pos   : SV_POSITION;
+                fixed4 color : COLOR;
+                float2 uv    : TEXCOORD0;
+            };
+
+            sampler2D _MainTex;
+            sampler2D _SecondTex;
+            sampler2D _ThirdTex;
+            float _Progress;
+            fixed4 _Color;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                fixed4 base = tex2D(_MainTex, i.uv);
+                // 两张叠加层都按自身 alpha 参与混合，避免"半破图不透明"把方块涂成一块死图
+                fixed4 crack  = tex2D(_SecondTex, i.uv);
+                fixed4 broken = tex2D(_ThirdTex, i.uv);
+
+                float p = _Progress;
+                if (p > 1.0) p *= 0.125;          // 0~8 段折算到 0~1
+                p = saturate(p);
+
+                fixed4 c = base;
+                c.rgb = lerp(c.rgb, crack.rgb,  saturate(crack.a  * p * 2.0));
+                c.rgb = lerp(c.rgb, broken.rgb, saturate(broken.a * (p * 2.0 - 1.0)));
+                // 后半段整体压暗一点，让"快碎了"在像素级也看得出来
+                c.rgb *= lerp(1.0, 0.82, saturate(p * 2.0 - 1.0));
+                c *= i.color;
+                return c;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 SH_SDF = r'''Shader "%(NAME)s"
 {
     Properties
@@ -590,6 +675,10 @@ def pick_template(name):
                    "glitch", "vignette", "grain", "blur", "distort", "warp"):
             if kw in n:
                 return "blit", SH_BLIT
+    # 渐进破坏必须单独一套：它的观感全靠 _Progress 推两张叠加层，
+    # 走普通精灵模板就只剩第一张图，被打和没被打一模一样。
+    if "progressivedestruct" in n or "destruct" in n:
+        return "destruct", SH_DESTRUCT
     return "sprite", SH_SPRITE
 
 
