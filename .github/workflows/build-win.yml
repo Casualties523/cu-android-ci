@@ -321,6 +321,7 @@ jobs:
           Copy-Item ci\CuUiFit.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuUiFit.cs -Force
           Copy-Item ci\CuScrollClip.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuScrollClip.cs -Force
           Copy-Item ci\CuSettingsScroll.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuSettingsScroll.cs -Force
+          Copy-Item ci\CuPreRunPanel.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuPreRunPanel.cs -Force
           Copy-Item ci\CuWindow.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuWindow.cs -Force
           Copy-Item ci\CuMainMenu.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuMainMenu.cs -Force
           Copy-Item ci\CuCursor.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuCursor.cs -Force
@@ -346,6 +347,7 @@ jobs:
             '    <type fullname="CuFilter" preserve="all" />',
             '    <type fullname="CuCursor" preserve="all" />',
             '    <type fullname="CuSettingsScroll" preserve="all" />',
+            '    <type fullname="CuPreRunPanel" preserve="all" />',
             '    <type fullname="CiDiag" preserve="all" />',
             '    <type fullname="CuScreenPass" preserve="all" />',
             '  </assembly>',
