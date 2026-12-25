@@ -3,22 +3,28 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 滚动列表越界裁剪兜底。
+/// 设置页列表"一页装下"适配。
 ///
-/// 设置页的选项行是运行时用 Utils.Create 挂到 ScrollRect.content 上的，行高由
-/// content.sizeDelta 动态撑开。Viewport 上的 RectMask2D 在这些行上不生效
-/// （TMP 文字的 _ClipRect 链路在我们这套包里的表现不稳定），结果是列表末尾几行
-/// 直接画到面板外面去（"布娃娃""医疗面板""制作菜单"露在边框下方）。
+/// 背景（重要，别再走弯路）：
+/// 这个包的 TMP 文字 shader 是 AssetRipper 重建出来的克隆版本，没有 _ClipRect，
+/// 所以 RectMask2D / Mask 这套官方裁剪对设置行完全无效——行该穿出面板照样穿出去。
+/// 之前试过两种补丁都失败：
+///   1) 逐行 CanvasRenderer.cull：连可见行的边框一起剔掉（框没了），而且顶部仍漏。
+///   2) 越界行 CanvasGroup.blocksRaycasts=false：把可见行的点击也挡了（整页点不动）。
 ///
-/// 这里不依赖 RectMask2D：直接按 Viewport 的世界矩形判断每一行是否越界，
-/// 越界的 CanvasRenderer 设 cull=true 不绘制。滚动时 LateUpdate 每帧重算，
-/// 滚回视野就自动恢复。不 SetActive，所以不会触发 VerticalLayoutGroup 重排跳动。
+/// 现在改成根本不依赖裁剪：把 ScrollRect.content 等比缩放到 viewport 高度以内，
+/// 一页全部显示、不留滚动。装得下就没有越界，也就不需要剔、不需要挡，
+/// 绘制和点击都保持原样。
+///
+/// 长文本页（语言的致谢段，内容高度远超一页）不缩放，保持原样滚动，
+/// 避免把整段缩成看不清的小字。
 /// </summary>
 public class CuScrollClip : MonoBehaviour
 {
     private static CuScrollClip inst;
 
     private readonly List<ScrollRect> srs = new List<ScrollRect>();
+    private readonly Dictionary<int, float> applied = new Dictionary<int, float>();
     private int tick;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -34,8 +40,8 @@ public class CuScrollClip : MonoBehaviour
     {
         try
         {
-            // ScrollRect 会随场景切换和设置页开关变化，定期重扫
-            if ((++tick % 30) == 1 || srs.Count == 0)
+            // 设置页是运行时创建的，ScrollRect 会随页面开关变化，定期重扫
+            if ((++tick % 20) == 1 || srs.Count == 0)
             {
                 srs.Clear();
                 ScrollRect[] all = Object.FindObjectsOfType<ScrollRect>(true);
@@ -50,44 +56,47 @@ public class CuScrollClip : MonoBehaviour
             {
                 ScrollRect sr = srs[i];
                 if (sr == null || sr.viewport == null || sr.content == null) continue;
-                Clip(sr.viewport, sr.content);
+                Fit(sr);
             }
         }
         catch { }
     }
 
-    private static void Clip(RectTransform viewport, RectTransform content)
+    private static readonly Vector3 One = new Vector3(1f, 1f, 1f);
+
+    private void Fit(ScrollRect sr)
     {
-        if (viewport == null || content == null) return;
-        if (!viewport.gameObject.activeInHierarchy || !content.gameObject.activeInHierarchy) return;
+        RectTransform vp = sr.viewport;
+        RectTransform ct = sr.content;
+        if (!vp.gameObject.activeInHierarchy || !ct.gameObject.activeInHierarchy) return;
 
-        Vector3[] vc = new Vector3[4];
-        viewport.GetWorldCorners(vc);
-        float vMinY = Mathf.Min(vc[0].y, vc[2].y);
-        float vMaxY = Mathf.Max(vc[0].y, vc[2].y);
+        float vh = vp.rect.height;
+        float ch = ct.rect.height;
+        if (vh < 2f || ch < 2f) return;
 
-        Vector3[] cc = new Vector3[4];
-        int n = content.childCount;
-        for (int i = 0; i < n; i++)
+        float ratio = vh / ch;
+
+        // ratio >= 0.38 视为"设置页这种略微超出一页"的内容 -> 缩放装下；
+        // ratio 更小说明是长文本（语言的致谢段），保持原样滚动，别缩成蚂蚁字。
+        float target = (ratio < 0.995f && ratio >= 0.38f) ? ratio : 1f;
+
+        int key = sr.GetInstanceID();
+        float prev;
+        bool known = applied.TryGetValue(key, out prev);
+        bool sameTarget = known && Mathf.Abs(prev - target) < 0.001f;
+        bool sameScale = Mathf.Abs(ct.localScale.x - target) < 0.001f;
+        if (sameTarget && sameScale) return;
+        applied[key] = target;
+
+        ct.localScale = target >= 0.999f ? One : new Vector3(target, target, 1f);
+
+        bool scroll = target >= 0.999f;
+        sr.vertical = scroll;
+        sr.horizontal = false;
+        if (!scroll)
         {
-            RectTransform ch = content.GetChild(i) as RectTransform;
-            if (ch == null) continue;
-            ch.GetWorldCorners(cc);
-            float cMinY = Mathf.Min(cc[0].y, cc[2].y);
-            float cMaxY = Mathf.Max(cc[0].y, cc[2].y);
-            bool visible = cMaxY > vMinY + 0.5f && cMinY < vMaxY - 0.5f;
-
-            CanvasRenderer[] crs = ch.GetComponentsInChildren<CanvasRenderer>(true);
-            for (int k = 0; k < crs.Length; k++)
-            {
-                if (crs[k] == null) continue;
-                bool want = !visible;
-                if (crs[k].cull != want) crs[k].cull = want;
-            }
-            // 注意：这里绝对不能动 CanvasGroup / blocksRaycasts。
-            // 之前给越界行挂 CanvasGroup 并置 blocksRaycasts=false，反过来把可见行
-            // 的射线也一起挡掉了（同一行在滚动中会来回切换状态），表现就是"点不动"。
-            // cull 只影响绘制，布局和交互一律不碰。
+            // 装下了就不许拖，避免滑块/开关的拖动被 ScrollRect 抢走
+            ct.anchoredPosition = Vector2.zero;
         }
     }
 }
