@@ -296,12 +296,13 @@ public static class CuUiFit
                 fixedCount++;
                 if (bad.Length < 70) bad.Append(sn).Append(' ');
             }
-            // 裁剪统一由 CuScrollClip 直接写材质 _ClipRect 完成。
-            // 这里必须"不启用" RectMask2D：RectMask2D 会通过 CanvasRenderer.EnableRectClipping
-            // 给每个 renderer 塞 per-renderer 的裁剪矩形，优先级高于材质属性，
-            // 会把 CuScrollClip 写进材质的 _ClipRect 顶掉（而它自己算的矩形又对不上，
-            // 这就是 r57 起设置行一直穿出面板、却又没被裁掉的原因）。
-            // stencil Mask 同样禁掉：TMP 材质 _StencilComp = Always，压根不参与 stencil 测试。
+            // 【r74：把裁剪还给 Unity 自己】
+            // 之前这段是把 viewport 上的 Mask 和 RectMask2D 每 20 帧强制 enabled=false，
+            // 理由是想让 CuScrollClip 直接往材质写 _ClipRect。结果是：Unity 自带的裁剪通道被自己关掉了，
+            // 我们手写的那个矩形坐标系又对不上 —— 两边都没裁，所以从 r57 到 r73 一版都没成。
+            // RectMask2D 是 Unity 给 ScrollRect 用的标准裁剪组件：它自己算矩形、自己调
+            // CanvasRenderer.EnableRectClipping，坐标空间和 shader 用的是同一套，不用我们操心中间量级。
+            // 所以这里改成"确保挂上并启用"，不再禁用。
             int swapped = 0;
             ScrollRect[] srs = Object.FindObjectsOfType<ScrollRect>(true);
             for (int i = 0; i < srs.Length; i++)
@@ -310,10 +311,11 @@ public static class CuUiFit
                 if (sr == null || sr.viewport == null) continue;
                 GameObject vp = sr.viewport.gameObject;
                 if (vp == null) continue;
-                Mask mk = vp.GetComponent<Mask>();
-                if (mk != null) mk.enabled = false;
                 RectMask2D rm = vp.GetComponent<RectMask2D>();
-                if (rm != null) rm.enabled = false;
+                if (rm == null) rm = vp.AddComponent<RectMask2D>();
+                if (!rm.enabled) rm.enabled = true;
+                // stencil Mask 保持原样：TMP 材质 _StencilComp=Always 不吃 stencil，
+                // 但普通 Image 行底/边框靠它，别动它。
                 swapped++;
             }
             ClipReport = "fixed " + fixedCount + " mask " + swapped + (bad.Length > 0 ? "[" + bad.ToString().TrimEnd() + "]" : "");
