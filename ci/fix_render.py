@@ -586,6 +586,122 @@ SH_ABER = r'''Shader "%(NAME)s"
 }
 '''
 
+# 水面：按 1.0.2 安卓包的 GLSL 反推，不是"有色半透明块"。
+# 原版做法 = 采样相机已画好的背景（_CameraSortingLayerTexture），
+# UV 以 0.55 为轴垂直镜像（倒影），再叠加噪声偏移（0.15）；
+# 颜色 = 0.5*背景 + 0.5*噪声图；alpha = 液面遮罩的 A * ((1-噪声.z)*0.65 + 噪声.z) * 顶点色。
+# 属性名必须用 Shader Graph 导出的自动名，材质里的贴图绑定才能直接接上。
+SH_WATER = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _SampleTexture2D_b09e3456ac1444539b53e06208e61251_Texture_1_Texture2D ("Water Noise", 2D) = "white" {}
+        _SampleTexture2D_e7896186ac794a1fa26e453638d2716d_Texture_1_Texture2D ("Liquid Mask", 2D) = "white" {}
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t
+            {
+                float4 vertex : POSITION;
+                float4 color  : COLOR;
+                float2 uv     : TEXCOORD0;
+            };
+
+            struct v2f
+            {
+                float4 pos       : SV_POSITION;
+                float4 color     : COLOR;
+                float2 uv        : TEXCOORD0;
+                float4 screenPos : TEXCOORD1;
+            };
+
+            sampler2D _MainTex;
+            sampler2D _SampleTexture2D_b09e3456ac1444539b53e06208e61251_Texture_1_Texture2D;
+            sampler2D _SampleTexture2D_e7896186ac794a1fa26e453638d2716d_Texture_1_Texture2D;
+            sampler2D _CameraSortingLayerTexture;   // Renderer2D 每帧刷的"已画背景"
+            fixed4 _Color;
+            fixed4 _RendererColor;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color * _RendererColor;
+                o.screenPos = ComputeScreenPos(o.pos);
+                return o;
+            }
+
+            float hash21 (float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float vnoise (float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                float2 u = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + float2(1.0, 0.0));
+                float c = hash21(i + float2(0.0, 1.0));
+                float d = hash21(i + float2(1.0, 1.0));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                // 噪声：原版是两层，频率 8 与 4，滚动速度 0.025 / -0.024
+                float2 tuv = i.uv + _Time.y * float2(0.025, -0.024);
+                float n8 = vnoise(tuv * 8.0);
+                float n4 = vnoise(tuv * 4.0 + 17.3);
+                float nz = vnoise(tuv * 6.0 + 41.7);
+                float3 n3 = float3(n8, n4, nz);
+
+                // 液面遮罩（LIQUIDCIRCLE 的 A 通道）
+                float mask = tex2D(_SampleTexture2D_e7896186ac794a1fa26e453638d2716d_Texture_1_Texture2D, i.uv).w;
+
+                // 背景：垂直镜像（倒影）+ 噪声偏移 0.15
+                float2 suv = i.screenPos.xy / max(i.screenPos.w, 1e-5);
+                float2 refUv = float2(suv.x, 1.1 - suv.y) + float2(n8, n4) * 0.15;
+                float3 bg = tex2D(_CameraSortingLayerTexture, refUv).rgb;
+
+                // 颜色 = 0.5 背景 + 0.5 噪声
+                float3 col = bg * 0.5 + n3 * 0.5;
+
+                // 透明度 = 遮罩 * ((1-噪声.z)*0.65 + 噪声.z) * 顶点色
+                float a = mask * ((1.0 - nz) * 0.65 + nz);
+                col *= i.color.rgb;
+                a *= i.color.a;
+
+                if (a <= 0.002) discard;
+                return fixed4(col, saturate(a));
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 SH_SDF = r'''Shader "%(NAME)s"
 {
     Properties
@@ -1012,9 +1128,12 @@ def pick_template(name):
                    "glitch", "vignette", "grain", "blur", "distort", "warp"):
             if kw in n:
                 return "blit", SH_BLIT
-    # 液体：整套水体都走这条，淡透明；实心蓝就是没这一层。
-    # 注意不含 magma：岩浆靠 _EmmisTex 发光，压 alpha 会把辉光洗掉，仍走普通精灵。
-    for kw in ("watershader", "liquidfill", "algaeshader", "sapshader", "oilshader",
+    # 水面单独一套：按 1.0.2 包里的 GLSL 复刻（倒影+噪声+液面遮罩），不是加透明度。
+    # 只认纯净水：DirtWaterShader 不采样 _CameraSortingLayerTexture（算法不同），仍走液体模板。
+    if "watershader" in n and "dirtwater" not in n:
+        return "water", SH_WATER
+    # 其余液体先沿用淡透明模板，等逐个按 GLSL 重写；不含 magma（靠 _EmmisTex 发光）。
+    for kw in ("liquidfill", "algaeshader", "sapshader", "oilshader",
                "redsludgeshader", "dirtwatershader", "rainshader"):
         if kw in n:
             return "liquid", SH_LIQUID
