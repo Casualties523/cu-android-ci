@@ -401,6 +401,191 @@ SH_LIQUID = r'''Shader "%(NAME)s"
 }
 '''
 
+SH_BONUS = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        _MainTex ("Texture", 2D) = "white" {}
+        _GraphTex ("Noise", 2D) = "gray" {}
+        _BlurIntensity ("Blur Intensity", Float) = 0
+        _DropletAmount ("Droplet Amount", Float) = 0
+        _DropletNoise ("Droplet Noise", Float) = 0
+        _DropletColor ("Droplet Color", Color) = (1,1,1,0)
+        _HungerIntensity ("Hunger", Float) = 0
+        _SicknessAmount ("Sickness", Float) = 0
+        _Insanity ("Insanity", Float) = 0
+        _WaterAmount ("Water", Float) = 0
+        _Brightness ("Brightness", Float) = 0
+    }
+    SubShader
+    {
+        Cull Off ZWrite Off ZTest Always
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
+
+            sampler2D _MainTex;
+            sampler2D _GraphTex;
+            float4 _CuScreenSize;   // xy=像素宽高, zw=1/宽高（CuScreenPass 每帧推）
+
+            float _BlurIntensity;
+            float _DropletAmount;
+            float _DropletNoise;
+            float4 _DropletColor;
+            float _HungerIntensity;
+            float _SicknessAmount;
+            float _Insanity;
+            float _WaterAmount;
+            float _Brightness;
+
+            v2f vert (appdata v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float2 uv = i.uv;
+                float2 texel = _CuScreenSize.zw;
+
+                // 水滴/血滴折射：极小幅推一下 uv
+                if (_DropletAmount > 0.001)
+                {
+                    float n = tex2D(_GraphTex, uv * 3.0 + _DropletNoise).r;
+                    uv += (n - 0.5) * _DropletAmount * 0.015;
+                }
+                // 精神失常：缓慢扭动
+                if (_Insanity > 0.001)
+                {
+                    float t = _Time.y * 1.7;
+                    uv += float2(sin(uv.y * 14.0 + t) , cos(uv.x * 12.0 + t)) * _Insanity * 0.004;
+                }
+
+                // 模糊：_BlurIntensity 平时 0，泡水约 1.5，昏迷/缺氧更高。
+                // 13 抽样三环，半径按屏幕高度比例走，权重和为 1，不改变整体亮度。
+                float blur = saturate(_BlurIntensity / 3.0);
+                fixed4 c;
+                if (blur < 0.004)
+                {
+                    c = tex2D(_MainTex, uv);
+                }
+                else
+                {
+                    float r = blur * 0.012;
+                    float2 ax = float2(r, 0);
+                    float2 ay = float2(0, r);
+                    float2 dg = float2(r, r) * 0.7071;
+
+                    c  = tex2D(_MainTex, uv) * 0.20;
+                    c += (tex2D(_MainTex, uv + ax * 0.45) + tex2D(_MainTex, uv - ax * 0.45)
+                        + tex2D(_MainTex, uv + ay * 0.45) + tex2D(_MainTex, uv - ay * 0.45)) * 0.09;
+                    c += (tex2D(_MainTex, uv + ax) + tex2D(_MainTex, uv - ax)
+                        + tex2D(_MainTex, uv + ay) + tex2D(_MainTex, uv - ay)) * 0.05;
+                    c += (tex2D(_MainTex, uv + dg) + tex2D(_MainTex, uv - dg)
+                        + tex2D(_MainTex, uv + float2(dg.x, -dg.y))
+                        + tex2D(_MainTex, uv - float2(dg.x, -dg.y))) * 0.06;
+                }
+
+                // 生病：偏绿发灰
+                if (_SicknessAmount > 0.001)
+                {
+                    float s = saturate(_SicknessAmount * 2.0);
+                    c.rgb = lerp(c.rgb, c.rgb * float3(0.86, 1.02, 0.82), s * 0.7);
+                }
+                // 饥饿/低血糖：四周压暗
+                if (_HungerIntensity > 0.001)
+                {
+                    float2 v = uv - 0.5;
+                    float vig = saturate(dot(v, v) * 3.2);
+                    c.rgb *= 1.0 - saturate(_HungerIntensity) * 0.55 * vig;
+                }
+                // 水滴挂在镜头上：掺一点 _DropletColor
+                if (_DropletColor.a > 0.001)
+                {
+                    float n2 = tex2D(_GraphTex, uv * 2.0 + _DropletNoise * 0.5).r;
+                    c.rgb = lerp(c.rgb, _DropletColor.rgb, saturate((n2 - 0.55) * 3.0) * _DropletColor.a * 0.5);
+                }
+                return c;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
+SH_ABER = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        _MainTex ("Texture", 2D) = "white" {}
+        _Intensity ("Intensity", Float) = 0
+        _Distort ("Distort", Float) = 0
+        _FlipScreen ("Flip", Float) = 0
+        _EnableExternalAlpha ("External Alpha", Float) = 0
+        _Color ("Color", Color) = (1,1,1,1)
+        _Flip ("Flip", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Cull Off ZWrite Off ZTest Always
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
+
+            sampler2D _MainTex;
+            float _Intensity, _Distort, _FlipScreen, _EnableExternalAlpha;
+
+            v2f vert (appdata v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float2 uv = i.uv;
+                if (_FlipScreen > 0.5) uv = float2(1.0 - uv.x, uv.y);
+
+                // 三项都归零时严格直通，避免平时画面被染
+                float k = saturate(abs(_Intensity) * 0.02 + abs(_Distort) * 0.06);
+                if (k < 0.0005) return tex2D(_MainTex, uv);
+
+                float2 d = uv - 0.5;
+                fixed4 c;
+                c.r = tex2D(_MainTex, uv + d * k).r;
+                c.g = tex2D(_MainTex, uv).g;
+                c.b = tex2D(_MainTex, uv - d * k).b;
+                c.a = 1.0;
+                return c;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 SH_SDF = r'''Shader "%(NAME)s"
 {
     Properties
@@ -788,10 +973,18 @@ def pick_template(name):
     # 名字按实机对应：雾/雪/辐射背景/屏幕扭曲/洞口遮罩/观察者/悬停滤镜，
     # 以及全部全屏后处理。
     for kw in ("fogshader", "snowfall", "radbackground", "screenspacedistortion",
-               "wallhole", "observershader", "hovershader", "blueheartpulse",
-               "screenpass", "damagescreen", "bonuspass", "aberrationshader"):
+               "wallhole", "observershader", "hovershader", "blueheartpulse"):
         if kw in n:
             return "blank", SH_BLANK
+    # 这四个是 Camera 上真正执行的全屏后处理 pass（见 CuScreenPass.cs）。
+    # BonusPass 承担模糊：意识模糊、缺氧、双眼没了、泡水都汇到 _BlurIntensity。
+    # Aberration 承担色散扭曲。ScreenPass / DamageScreen 仍先直通，等模糊这层上机稳定再开。
+    if "bonuspass" in n:
+        return "bonus", SH_BONUS
+    if "aberrationshader" in n:
+        return "aber", SH_ABER
+    if "screenpass" in n or "damagescreen" in n:
+        return "blit", SH_BLIT
     if "textmeshpro" in n:
         if "bitmap" in n or "sprite" in n:
             return "bitmap", SH_BITMAP
@@ -820,9 +1013,9 @@ def pick_template(name):
             if kw in n:
                 return "blit", SH_BLIT
     # 液体：整套水体都走这条，淡透明；实心蓝就是没这一层。
+    # 注意不含 magma：岩浆靠 _EmmisTex 发光，压 alpha 会把辉光洗掉，仍走普通精灵。
     for kw in ("watershader", "liquidfill", "algaeshader", "sapshader", "oilshader",
-               "magmashader", "redsludgeshader", "dirtwatershader", "duneshader",
-               "rainshader"):
+               "redsludgeshader", "dirtwatershader", "rainshader"):
         if kw in n:
             return "liquid", SH_LIQUID
     # 渐进破坏必须单独一套：它的观感全靠 _Progress 推两张叠加层，
@@ -962,10 +1155,11 @@ def shader_fix():
         if not is_dummy:
             replaced.setdefault("keep", []).append(name)
             continue
-        if name in forced_blit and "textmeshpro" not in name.lower():
+        # 专用模板优先：BonusPass(模糊)/Aberration(色散) 现在由 pick_template 给出，
+        # 不能再被"全屏 pass 一律直通"这条盖掉；ScreenPass/DamageScreen 仍走直通。
+        kind, tpl = pick_template(name)
+        if name in forced_blit and "textmeshpro" not in name.lower() and kind in ("sprite", "sprite_post", "liquid"):
             kind, tpl = "blit", SH_BLIT
-        else:
-            kind, tpl = pick_template(name)
         if kind == "blit":
             passes = "".join(
                 _BLIT_PASS % {"PASS": "Blit%d" % i} for i in range(4)
@@ -1321,6 +1515,45 @@ def keep_features_enabled():
                 names.append(os.path.basename(f))
                 break
     log("Renderer2D fullscreen passes (blit, kept enabled): %s" % (names or "无"))
+    bind_screen_features()
+
+
+CU_SCREEN_PASS_GUID = "7c1d9e2a4b6f48d3a5c0b7e91f2d3a48"
+
+
+def bind_screen_features():
+    """把四个全屏效果资产重新绑到我们自己的 CuScreenPass 上。
+
+    AssetRipper 把 BonusScreenPass / DamagePass / EffectsPass / AberPass 的
+    m_Script 错指到 PostProcessData 的 guid，Unity 里等于「脚本丢失」，
+    这四个 pass 从反导出后一次都没执行过：
+      - 泡水/缺氧/昏迷不模糊（blurPass._BlurIntensity 没人消费）
+      - 受伤失血无红屏（DmgMat 没人消费）
+      - 寒霜/过热/疼痛/颗粒化全无（MainPassScreen 没人消费）
+    CuScreenPass.cs 按原资产的字段名原样实现，这里只改 m_Script 与启停。
+    ScreenPass / DamagePass 先关，等模糊这层上机确认稳定再逐个打开。
+    """
+    plan = (
+        ("BonusScreenPass", 1),   # 模糊：泡水 / 昏迷 / 缺氧
+        ("AberPass", 1),          # 色散扭曲，参数为 0 时严格直通
+        ("DamagePass", 0),
+        ("EffectsPass", 0),
+    )
+    done = []
+    for name, active in plan:
+        p = os.path.join(ROOT, "Assets", "MonoBehaviour", name + ".asset")
+        if not os.path.exists(p):
+            log("WARN screen feature asset missing: %s" % name)
+            continue
+        t = read(p)
+        new = re.sub(r"m_Script: \{[^}]*\}",
+                     "m_Script: {fileID: 11500000, guid: %s, type: 3}" % CU_SCREEN_PASS_GUID,
+                     t, count=1)
+        new = re.sub(r"m_Active: \d+", "m_Active: %d" % active, new)
+        if new != t:
+            write(p, new)
+        done.append("%s=%d" % (name, active))
+    log("screen effect features bound to CuScreenPass: %s" % ", ".join(done))
 
 
 def install_cursor_texture():

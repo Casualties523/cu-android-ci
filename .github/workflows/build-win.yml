@@ -330,6 +330,8 @@ jobs:
           Copy-Item ci\CuModAssets.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModAssets.cs -Force
           Copy-Item ci\CuRes.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRes.cs -Force
           Copy-Item ci\CuRowClip.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRowClip.cs -Force
+          Copy-Item ci\CuScreenPass.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuScreenPass.cs -Force
+          Copy-Item ci\CuScreenPass.cs.meta ExportedProject\Assets\Scripts\Assembly-CSharp\CuScreenPass.cs.meta -Force
           # IL2CPP 兜底：我们这几个类只靠 RuntimeInitializeOnLoadMethod / 反射入口活着，
           # 没被任何游戏代码静态引用，Managed Stripping 有机会把它们整类删掉。
           # link.xml 显式保留，避免「改了 C# 但实机毫无反应」这类假象。
@@ -345,6 +347,7 @@ jobs:
             '    <type fullname="CuCursor" preserve="all" />',
             '    <type fullname="CuSettingsScroll" preserve="all" />',
             '    <type fullname="CiDiag" preserve="all" />',
+            '    <type fullname="CuScreenPass" preserve="all" />',
             '  </assembly>',
             '</linker>'
           )
