@@ -53,11 +53,17 @@ jobs:
           Write-Host "sanity exit=$($sp.ExitCode)"
           if ($sp.ExitCode -eq -1073741515) { throw 'Unity.exe cannot start (missing DLL)' }
 
+      # 凭据（账号 refresh token）是账号级的，跨机器有效；只要它被稳定缓存，
+      # 后面每次 license activate --personal 都是无交互的，不用再点链接。
+      # 之前 key 用了 github.run_id —— 每次都变，等于永远不命中，所以每轮都得重新点。
       - name: 恢复 Unity 账号凭据（免登录）
-        uses: actions/cache@v4
+        id: acctcache
+        uses: actions/cache/restore@v4
         with:
-          path: C:\Users\runneradmin\AppData\Roaming\UnityHub
-          key: unityhub-acct-${{ github.run_id }}
+          path: |
+            C:\Users\runneradmin\AppData\Roaming\UnityHub
+            C:\Users\runneradmin\AppData\Local\Unity
+          key: unityhub-acct-v1
           restore-keys: |
             unityhub-acct-
 
@@ -161,6 +167,7 @@ jobs:
           if (Test-Path $p) { Copy-Item $p (Join-Path $loc 'Unity_lic.ulf') -Force }
 
       - name: 登录并领 Personal 授权（链接自动轮换）
+        id: signin
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -284,6 +291,15 @@ jobs:
           name: signin-url
           path: out/url.txt
           if-no-files-found: warn
+
+      - name: 保存 Unity 账号凭据（下次免登录）
+        if: always() && steps.acctcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            C:\Users\runneradmin\AppData\Roaming\UnityHub
+            C:\Users\runneradmin\AppData\Local\Unity
+          key: unityhub-acct-v1
 
       - name: 取工程包并解包
         env:
