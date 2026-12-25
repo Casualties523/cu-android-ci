@@ -540,6 +540,62 @@ _BLIT_PASS = r'''        Pass
         }
 '''
 
+# 没有任何贴图可用、又铺满整个屏幕的覆盖层：雾、雪、辐射背景、屏幕扭曲、
+# 洞口遮罩、观察者滤镜、悬停滤镜。
+# 它们原本的计算全在 Shader Graph 节点里，材质上连一张图都没有（_MainTex 是
+# {fileID: 0}）。空贴图采样返回纯白，于是这些层把整个画面刷成一片淡色 ——
+# 实机上第 9 层整屏浅蓝、第 10 层整屏灰白、第 1 层洞口被盖死，都是这一条。
+# 在真实算法补回来之前，让它们什么都不画：宁可少一层氛围，也不能糊屏。
+SH_BLANK = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        _Color ("Tint", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" }
+        Blend SrcAlpha OneMinusSrcAlpha
+        ZWrite Off
+        ZTest Always
+        Cull Off
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 2.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t
+            {
+                float4 vertex : POSITION;
+                float4 color  : COLOR;
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+            };
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                return fixed4(0, 0, 0, 0);
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 SH_BLIT = r'''Shader "%(NAME)s"
 {
     Properties
@@ -648,6 +704,15 @@ SH_NEUTRAL = r'''Shader "%(NAME)s"
 
 def pick_template(name):
     n = name.lower()
+    # 先判"完全无贴图又要铺满屏"的那批：它们的材质里一张图都没有，
+    # 走任何采样模板都只会得到纯白，把整屏刷成一层淡色。
+    # 名字按实机对应：雾/雪/辐射背景/屏幕扭曲/洞口遮罩/观察者/悬停滤镜，
+    # 以及全部全屏后处理。
+    for kw in ("fogshader", "snowfall", "radbackground", "screenspacedistortion",
+               "wallhole", "observershader", "hovershader", "blueheartpulse",
+               "screenpass", "damagescreen", "bonuspass", "aberrationshader"):
+        if kw in n:
+            return "blank", SH_BLANK
     if "textmeshpro" in n:
         if "bitmap" in n or "sprite" in n:
             return "bitmap", SH_BITMAP
