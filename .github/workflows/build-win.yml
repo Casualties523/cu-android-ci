@@ -169,7 +169,7 @@ jobs:
           $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/issues/1/comments"
           function Pub($t) {
             for ($k = 0; $k -lt 3; $k++) {
-              try { Invoke-RestMethod -Method Post -Uri $uri -Headers $h -Body (@{ body = $t } | ConvertTo-Json) -TimeoutSec 25 | Out-Null; return $true }
+              try { Invoke-RestMethod -Method Post -Uri $uri -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((@{ body = $t } | ConvertTo-Json))) -TimeoutSec 25 | Out-Null; return $true }
               catch { Start-Sleep -Seconds 2 }
             }
             try { Invoke-RestMethod -Method Post -Uri 'https://ntfy.sh/cu102signin7x4k9qx?cache=yes' -Body $t -TimeoutSec 20 | Out-Null } catch {}
@@ -210,7 +210,7 @@ jobs:
             if ($pre -match 'Personal') { Pub ("PHASE license-from-store | " + ($pre -replace '\s+',' ')); $signed = $true }
             if ($pre -eq '__TIMEOUT__') { Pub 'PHASE pre-activate-timeout' }
           }
-          for ($rot = 1; $rot -le 2; $rot++) {
+          for ($rot = 1; $rot -le 1; $rot++) {
             if ($signed) { break }
             $o = "$env:TEMP\login$rot.out"; $e = "$env:TEMP\login$rot.err"
             Remove-Item $o,$e -ErrorAction SilentlyContinue
@@ -236,7 +236,7 @@ jobs:
             Set-Content -Path out\url.txt -Value $url -NoNewline
 
             $got = $false
-            for ($i = 1; $i -le 156; $i++) {
+            for ($i = 1; $i -le 240; $i++) {
               $a = CliRun @('license','activate','--personal','--accept-eula','--no-banner','--color','never') 40
               if ($a -match 'Personal') {
                 Write-Host "LICENSE_OK rot=$rot polls=$i"
