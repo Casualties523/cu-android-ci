@@ -19,13 +19,19 @@ public class CuFilter : MonoBehaviour
     const string PP = "cu_flt_";
 
     // ---- 当前参数（会被写进 shader 全局 uniform）----
-    public static float Bright = 0.82f;   // 全局亮度
-    public static float Vig = 1.6f;       // 径向暗角强度（越大暗得越狠、收得越紧）
-    public static float Grain = 0.12f;    // 颗粒幅度
-    public static float Contrast = 1.0f;  // 对比度
+    public static float Bright = 0.94f;   // 全局亮度
+    public static float Vig = 0.8f;       // 径向暗角强度（越大暗得越狠、收得越紧）
+    public static float Grain = 0.06f;    // 颗粒幅度
+    public static float Contrast = 1.02f; // 对比度
     public static float Sat = 1.0f;       // 饱和度
     public static float Warm = 0.0f;      // 色温 -1 冷 / +1 暖
-    public static bool Enabled = false;    // 默认关：先让 URP 自己的后处理出效果，不够再手动开这层
+    // r80：默认开。
+    // 之前默认关，等的是 URP 自己的 Volume 后处理出颗粒和暗角 —— 但那四个
+    // 自定义 RendererFeature 是空壳（类都不存在、运行时为 null），后处理这一层
+    // 从来没执行过，所以画面既没颗粒也没暗角，实机反馈"颗粒都死了"。
+    // 现在由这层自己承担，参数压得很克制（暗角 0.8、颗粒 0.06），只补氛围不过曝。
+    // 仍然只在 SampleScene 里生效，主菜单不受影响。
+    public static bool Enabled = true;
 
     bool show;
     float held = -1f;

@@ -322,6 +322,85 @@ SH_DESTRUCT = r'''Shader "%(NAME)s"
 }
 '''
 
+# 液体专用：其余精灵原样贴图，只有液体要把 alpha 压下来、颜色往白提一点。
+# 原版水面靠 Shader Graph 算透明度和折射，反导出后只剩一张不透明的水色贴图，
+# 直接贴上去就是一块实心蓝 —— 实机反馈"这水也太蓝了吧"就是这个。
+# 这里不追求物理正确，只把观感拉回"淡透明的一层水"。
+SH_LIQUID = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _GraphTex ("Graph Texture", 2D) = "white" {}
+        _HasGraphTex ("Has Graph Texture", Float) = 0
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+        _CuLiquidAlpha ("Liquid Alpha", Range(0,1)) = 0.52
+        _CuLiquidWhiten ("Whiten", Range(0,1)) = 0.22
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t
+            {
+                float4 vertex : POSITION;
+                float4 color  : COLOR;
+                float2 uv     : TEXCOORD0;
+            };
+
+            struct v2f
+            {
+                float4 pos   : SV_POSITION;
+                fixed4 color : COLOR;
+                float2 uv    : TEXCOORD0;
+            };
+
+            sampler2D _MainTex;
+            sampler2D _GraphTex;
+            float _HasGraphTex;
+            fixed4 _Color;
+            fixed4 _RendererColor;
+            float _CuLiquidAlpha;
+            float _CuLiquidWhiten;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color * _RendererColor;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                fixed4 c = tex2D(_MainTex, i.uv);
+                if (_HasGraphTex > 0.5) c = tex2D(_GraphTex, i.uv);
+                c *= i.color;
+                // 淡透明：压 alpha，把纯色往白提一点，避免一大块饱和蓝
+                c.rgb = lerp(c.rgb, fixed3(1, 1, 1), _CuLiquidWhiten);
+                c.a *= _CuLiquidAlpha;
+                return c;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 SH_SDF = r'''Shader "%(NAME)s"
 {
     Properties
@@ -740,6 +819,12 @@ def pick_template(name):
                    "glitch", "vignette", "grain", "blur", "distort", "warp"):
             if kw in n:
                 return "blit", SH_BLIT
+    # 液体：整套水体都走这条，淡透明；实心蓝就是没这一层。
+    for kw in ("watershader", "liquidfill", "algaeshader", "sapshader", "oilshader",
+               "magmashader", "redsludgeshader", "dirtwatershader", "duneshader",
+               "rainshader"):
+        if kw in n:
+            return "liquid", SH_LIQUID
     # 渐进破坏必须单独一套：它的观感全靠 _Progress 推两张叠加层，
     # 走普通精灵模板就只剩第一张图，被打和没被打一模一样。
     if "progressivedestruct" in n or "destruct" in n:
