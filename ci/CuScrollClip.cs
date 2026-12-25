@@ -19,8 +19,10 @@ public class CuScrollClip : MonoBehaviour
     private static CuScrollClip inst;
 
     private readonly List<ScrollRect> srs = new List<ScrollRect>();
-    // viewportId -> 上次看到的 content 子项数，用来判断是否切了页
-    private readonly Dictionary<int, int> lastCount = new Dictionary<int, int>();
+    // viewportId -> 当前页的「指纹」。只看子项数不够：不同 tab 行数可能相同，
+    // 那种情况切页不会触发回位，就停在上一页的滚动位置了。
+    // 用「数量 + 首尾子项名」做指纹，换页必变。
+    private readonly Dictionary<int, string> lastSig = new Dictionary<int, string>();
     private int tick;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -55,14 +57,20 @@ public class CuScrollClip : MonoBehaviour
 
                 int vpId = sr.viewport.GetInstanceID();
                 int cc = sr.content.childCount;
-                int prev;
-                if (lastCount.TryGetValue(vpId, out prev) && prev != cc)
+                string sig = cc + "|";
+                if (cc > 0)
+                {
+                    sig += sr.content.GetChild(0).name + "|" + sr.content.GetChild(cc - 1).name;
+                }
+                string prev;
+                if (lastSig.TryGetValue(vpId, out prev) && prev != sig)
                 {
                     // 换页了：新页从第一行开始，别停在上一页的滚动位置
+                    sr.StopMovement();
                     sr.content.anchoredPosition = Vector2.zero;
                     sr.verticalNormalizedPosition = 1f;
                 }
-                lastCount[vpId] = cc;
+                lastSig[vpId] = sig;
             }
         }
         catch { }
