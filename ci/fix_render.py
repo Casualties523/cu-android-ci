@@ -702,6 +702,120 @@ SH_WATER = r'''Shader "%(NAME)s"
 }
 '''
 
+SH_LIT = r'''Shader "%(NAME)s"
+{
+    // 复刻 1.0.2 安卓包 Shader Graphs/HumanShader、Limb 的 Universal2D 受光通道。
+    // 原版 albedo 只用 0.8*噪声，颜色全部来自 Light2D 光照图；alpha 取精灵 A。
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #pragma multi_compile_local USE_SHAPE_LIGHT_TYPE_0 USE_SHAPE_LIGHT_TYPE_1 USE_SHAPE_LIGHT_TYPE_2 USE_SHAPE_LIGHT_TYPE_3
+            #include "UnityCG.cginc"
+
+            struct appdata_t { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; float4 screenPos : TEXCOORD1; };
+
+            sampler2D _MainTex;
+            float4 _MainTex_TexelSize;
+            fixed4 _Color, _RendererColor;
+
+            // Light2D 全局数据（Renderer2D 每帧刷）
+            float  _UseSceneLighting;
+            float  _HDREmulationScale;
+#ifdef USE_SHAPE_LIGHT_TYPE_0
+            sampler2D _ShapeLightTexture0; float2 _ShapeLightBlendFactors0; float4 _ShapeLightMaskFilter0; float4 _ShapeLightInvertedFilter0;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_1
+            sampler2D _ShapeLightTexture1; float2 _ShapeLightBlendFactors1; float4 _ShapeLightMaskFilter1; float4 _ShapeLightInvertedFilter1;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_2
+            sampler2D _ShapeLightTexture2; float2 _ShapeLightBlendFactors2; float4 _ShapeLightMaskFilter2; float4 _ShapeLightInvertedFilter2;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_3
+            sampler2D _ShapeLightTexture3; float2 _ShapeLightBlendFactors3; float4 _ShapeLightMaskFilter3; float4 _ShapeLightInvertedFilter3;
+#endif
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color * _RendererColor;
+                o.screenPos = ComputeScreenPos(o.pos);
+                return o;
+            }
+
+            // 原版逐字：fract(sin(dot(uv + t, (12.9898, 78.233))) * 43758.5469)
+            float hashNoise (float2 uv, float t)
+            {
+                float2 p = uv + t;
+                return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5469);
+            }
+
+            void AccumLight (sampler2D tex, float2 suv, float2 blend, float4 mask, float4 inv,
+                             inout float3 addv, inout float3 mulv)
+            {
+                float3 L = tex2D(tex, suv).rgb;
+                if (dot(mask, mask) != 0.0) L *= dot(float4(1,1,1,1) - inv, mask);
+                addv += L * blend.x;
+                mulv += L * blend.y;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float2 suv = i.screenPos.xy / max(i.screenPos.w, 1e-5);
+
+                // albedo = 0.8 * 噪声（原版根本不采 _MainTex 的 RGB）
+                float3 alb = (0.8 * hashNoise(i.uv, _Time.y)).xxx * i.color.rgb;
+                float  a   = tex2D(_MainTex, i.uv).w * i.color.a;
+                if (a <= 0.0001) discard;
+
+                float3 addv = 0, mulv = 0;
+#ifdef USE_SHAPE_LIGHT_TYPE_0
+                AccumLight(_ShapeLightTexture0, suv, _ShapeLightBlendFactors0, _ShapeLightMaskFilter0, _ShapeLightInvertedFilter0, addv, mulv);
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_1
+                AccumLight(_ShapeLightTexture1, suv, _ShapeLightBlendFactors1, _ShapeLightMaskFilter1, _ShapeLightInvertedFilter1, addv, mulv);
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_2
+                AccumLight(_ShapeLightTexture2, suv, _ShapeLightBlendFactors2, _ShapeLightMaskFilter2, _ShapeLightInvertedFilter2, addv, mulv);
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_3
+                AccumLight(_ShapeLightTexture3, suv, _ShapeLightBlendFactors3, _ShapeLightMaskFilter3, _ShapeLightInvertedFilter3, addv, mulv);
+#endif
+#if !defined(USE_SHAPE_LIGHT_TYPE_0) && !defined(USE_SHAPE_LIGHT_TYPE_1) && !defined(USE_SHAPE_LIGHT_TYPE_2) && !defined(USE_SHAPE_LIGHT_TYPE_3)
+                addv = 1.0;      // 没有混合样式数据时按全局白光，避免整片变黑
+#endif
+
+                // 原版：out = alb + useScene * (HDR*(addv*alb + mulv) - alb)
+                float3 lit = _HDREmulationScale * (addv * alb + mulv) - alb;
+                float3 col = alb + lit * _UseSceneLighting;
+
+                return fixed4(max(col, 0.0), a);
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 SH_SDF = r'''Shader "%(NAME)s"
 {
     Properties
@@ -1129,6 +1243,10 @@ def pick_template(name):
             if kw in n:
                 return "blit", SH_BLIT
     # 水面单独一套：按 1.0.2 包里的 GLSL 复刻（倒影+噪声+液面遮罩），不是加透明度。
+    # 人物/肢体：原版是 2D 受光 shader（_ShapeLightTexture0~3），不是平贴图。
+    if "humanshader" in n or "limbmaterial" in n or n.endswith("/limb") or n == "limb":
+        return "lit", SH_LIT
+
     # 只认纯净水：DirtWaterShader 不采样 _CameraSortingLayerTexture（算法不同），仍走液体模板。
     if "watershader" in n and "dirtwater" not in n:
         return "water", SH_WATER
