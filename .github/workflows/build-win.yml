@@ -68,8 +68,6 @@ jobs:
           # 这里按前缀把它们捞回来，能直接跳过交互登录。
           restore-keys: |
             unityhub-acct-
-          restore-keys: |
-            unityhub-acct-
 
       - name: 准备 Android 工具链（JDK/SDK/NDK，缺什么补什么）
         run: |
