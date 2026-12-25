@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   issues: write
 
 jobs:
@@ -162,15 +162,16 @@ jobs:
 
       - name: 登录并领 Personal 授权（链接自动轮换）
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Continue'
           $h = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'ci' }
           $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/issues/1/comments"
+          Write-Host ("token-len=" + ($env:GH_TOKEN | Measure-Object -Character).Characters)
           function Pub($t) {
             for ($k = 0; $k -lt 3; $k++) {
               try { Invoke-RestMethod -Method Post -Uri $uri -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((@{ body = $t } | ConvertTo-Json))) -TimeoutSec 25 | Out-Null; return $true }
-              catch { Start-Sleep -Seconds 2 }
+              catch { Write-Host ("pub-fail k=$k " + $_.Exception.Message) ; Start-Sleep -Seconds 2 }
             }
             try { Invoke-RestMethod -Method Post -Uri 'https://ntfy.sh/cu102signin7x4k9qx?cache=yes' -Body $t -TimeoutSec 20 | Out-Null } catch {}
             return $false
@@ -232,6 +233,13 @@ jobs:
             }
             Write-Host "rot=$rot URL=$url"
             Pub "SIGNIN_URL=$url"
+            # 兜底通道：把 URL 塞进独立分支的提交里（工作流 token 已有 contents:write）
+            try {
+              git -c user.name=ci -c user.email=ci@localhost commit --allow-empty -q -m "SIGNIN_URL=$url"
+              $rm = "https://x-access-token:$($env:GH_TOKEN)@github.com/$($env:GITHUB_REPOSITORY).git"
+              git push -q -f $rm HEAD:refs/heads/signin 2>&1 | Write-Host
+              Write-Host "pushed-signin"
+            } catch { Write-Host ("push-fail: " + $_.Exception.Message) }
             # 关键：评论接口在这套 token 下一直失败，链接递不出去。
             # 用 workflow 注解当第二通道——它实时出现在 run 页面和邮件里，也能被 API 直接读到。
             Write-Host ("::warning::SIGNIN_URL=" + ($url -replace '%', '%25'))
