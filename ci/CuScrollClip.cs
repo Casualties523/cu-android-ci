@@ -96,6 +96,9 @@ public class CuScrollClip : MonoBehaviour
             // sharedMaterial 的 setter 对 TMP 会重建网格，只在真的换了才赋值
             if (!ReferenceEquals(g.sharedMaterial, cm)) g.sharedMaterial = cm;
 
+            // 标准 UI 材质（边框/背景用的 UI/Default）要靠 keyword 才执行裁剪判断，
+            // 我们自己重写的 TMP shader 没用 keyword（直接乘），两者都设上不会冲突。
+            if (!cm.IsKeywordEnabled("UNITY_UI_CLIP_RECT")) cm.EnableKeyword("UNITY_UI_CLIP_RECT");
             cm.SetVector("_ClipRect", clip);
         }
     }
