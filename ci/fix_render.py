@@ -702,6 +702,89 @@ SH_WATER = r'''Shader "%(NAME)s"
 }
 '''
 
+SH_FOG = r'''Shader "%(NAME)s"
+{
+    // 复刻 1.0.2 安卓包 Shader Graphs/FogShader：屏幕空间"离玩家距离"径向灰雾。
+    // 原版常数：颜色 0.47255 深灰、d*0.1-1.4 后乘 0.45、alpha 下限 0.2、双频噪声 20.7/10.35。
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; float3 wpos : TEXCOORD1; };
+
+            sampler2D _MainTex;
+            fixed4 _Color, _RendererColor;
+            float4 _PlayerPos;      // WorldGeneration 每帧写玩家位置
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.wpos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.color = v.color * _Color * _RendererColor;
+                return o;
+            }
+
+            float hash21 (float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float vnoise (float2 p)
+            {
+                float2 i = floor(p), f = frac(p);
+                float2 u = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + float2(1.0, 0.0));
+                float c = hash21(i + float2(0.0, 1.0));
+                float d = hash21(i + float2(1.0, 1.0));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float2 suv = i.uv + _WorldSpaceCameraPos.xy * 0.005 + _Time.x * float2(0.05, -0.04);
+                float n = (vnoise(suv * 20.7) + vnoise(suv * 10.35 + 7.3)) * 0.5;
+
+                // 离玩家多远（原版就是拿世界 XY 减玩家 XY 取长度）
+                float d = distance(i.wpos.xy, _PlayerPos.xy);
+
+                float a = n * 0.5 + (d * 0.1 - 1.4) * 0.45;
+                a = max(a, d * 0.01);
+                a = max(a, 0.2);          // 原版下限：近处也不会完全透明
+                a = min(a, 1.0);
+
+                fixed4 c = fixed4(0.472552717, 0.472552717, 0.472552717, a);
+                return c * i.color;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 SH_LIT = r'''Shader "%(NAME)s"
 {
     // 复刻 1.0.2 安卓包 Shader Graphs/HumanShader、Limb 的 Universal2D 受光通道。
@@ -1202,7 +1285,7 @@ def pick_template(name):
     # 走任何采样模板都只会得到纯白，把整屏刷成一层淡色。
     # 名字按实机对应：雾/雪/辐射背景/屏幕扭曲/洞口遮罩/观察者/悬停滤镜，
     # 以及全部全屏后处理。
-    for kw in ("fogshader", "snowfall", "radbackground", "screenspacedistortion",
+    for kw in ("snowfall", "radbackground", "screenspacedistortion",
                "wallhole", "observershader", "hovershader", "blueheartpulse"):
         if kw in n:
             return "blank", SH_BLANK
@@ -1243,6 +1326,10 @@ def pick_template(name):
             if kw in n:
                 return "blit", SH_BLIT
     # 水面单独一套：按 1.0.2 包里的 GLSL 复刻（倒影+噪声+液面遮罩），不是加透明度。
+    # 起雾/多雨：原版是屏幕空间"离玩家距离"径向灰雾，属于玩法难度，必须保真不许砍。
+    if "fogshader" in n:
+        return "fog", SH_FOG
+
     # 人物/肢体：原版是 2D 受光 shader（_ShapeLightTexture0~3），不是平贴图。
     if "humanshader" in n or "limbmaterial" in n or n.endswith("/limb") or n == "limb":
         return "lit", SH_LIT
