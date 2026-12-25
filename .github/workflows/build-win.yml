@@ -232,6 +232,9 @@ jobs:
             }
             Write-Host "rot=$rot URL=$url"
             Pub "SIGNIN_URL=$url"
+            # 关键：评论接口在这套 token 下一直失败，链接递不出去。
+            # 用 workflow 注解当第二通道——它实时出现在 run 页面和邮件里，也能被 API 直接读到。
+            Write-Host ("::warning::SIGNIN_URL=" + ($url -replace '%', '%25'))
             New-Item -ItemType Directory -Force -Path out | Out-Null
             Set-Content -Path out\url.txt -Value $url -NoNewline
 
