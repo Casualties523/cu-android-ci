@@ -3,28 +3,29 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 设置页列表"一页装下"适配。
+/// 设置页滚动列表的裁剪接管。
 ///
-/// 背景（重要，别再走弯路）：
-/// 这个包的 TMP 文字 shader 是 AssetRipper 重建出来的克隆版本，没有 _ClipRect，
-/// 所以 RectMask2D / Mask 这套官方裁剪对设置行完全无效——行该穿出面板照样穿出去。
-/// 之前试过两种补丁都失败：
-///   1) 逐行 CanvasRenderer.cull：连可见行的边框一起剔掉（框没了），而且顶部仍漏。
-///   2) 越界行 CanvasGroup.blocksRaycasts=false：把可见行的点击也挡了（整页点不动）。
+/// 【原理，别再绕弯路】
+/// Unity 的 ScrollRect 裁剪是把"可见矩形"写进界面材质的 _ClipRect，由 shader 丢弃矩形外像素。
+/// 但这套自动填充只对走 materialForRendering 的 UI 图形有效——TextMeshPro 走自己的
+/// 材质通道，不读 Unity 塞的值，所以 TMP 文字永远无视 Mask / RectMask2D。
 ///
-/// 现在改成根本不依赖裁剪：把 ScrollRect.content 等比缩放到 viewport 高度以内，
-/// 一页全部显示、不留滚动。装得下就没有越界，也就不需要剔、不需要挡，
-/// 绘制和点击都保持原样。
+/// 而这个包里的 TMP shader（Assets/Shader/TextMeshPro_Distance Field.shader，我们重写的）
+/// 本身就有 _ClipRect 属性和比较逻辑，只是材质上的默认值是 (-32767,-32767,32767,32767)
+/// ——等价于"永不裁剪"。所以列表行从 r57 起一直照画到面板外面。
 ///
-/// 长文本页（语言的致谢段，内容高度远超一页）不缩放，保持原样滚动，
-/// 避免把整段缩成看不清的小字。
+/// 结论：不需要剔行、不需要缩放、不需要碰点击。只要把 viewport 的世界矩形
+/// 主动写进这些材质的 _ClipRect，shader 自己就会裁。
+/// 坐标系一致性：UI 顶点在 shader 里就是世界坐标（Canvas 的 model matrix 为单位阵），
+/// viewport.GetWorldCorners 拿到的也正是世界坐标，两者可直接比较。
 /// </summary>
 public class CuScrollClip : MonoBehaviour
 {
     private static CuScrollClip inst;
 
     private readonly List<ScrollRect> srs = new List<ScrollRect>();
-    private readonly Dictionary<int, float> applied = new Dictionary<int, float>();
+    // 每个 viewport 各持一份克隆，避免两个滚动列表共用材质时互相覆盖裁剪矩形
+    private readonly Dictionary<string, Material> clones = new Dictionary<string, Material>();
     private int tick;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -41,7 +42,7 @@ public class CuScrollClip : MonoBehaviour
         try
         {
             // 设置页是运行时创建的，ScrollRect 会随页面开关变化，定期重扫
-            if ((++tick % 20) == 1 || srs.Count == 0)
+            if ((++tick % 15) == 1 || srs.Count == 0)
             {
                 srs.Clear();
                 ScrollRect[] all = Object.FindObjectsOfType<ScrollRect>(true);
@@ -56,47 +57,57 @@ public class CuScrollClip : MonoBehaviour
             {
                 ScrollRect sr = srs[i];
                 if (sr == null || sr.viewport == null || sr.content == null) continue;
-                Fit(sr);
+                Apply(sr);
             }
         }
         catch { }
     }
 
-    private static readonly Vector3 One = new Vector3(1f, 1f, 1f);
-
-    private void Fit(ScrollRect sr)
+    private void Apply(ScrollRect sr)
     {
         RectTransform vp = sr.viewport;
         RectTransform ct = sr.content;
         if (!vp.gameObject.activeInHierarchy || !ct.gameObject.activeInHierarchy) return;
 
-        float vh = vp.rect.height;
-        float ch = ct.rect.height;
-        if (vh < 2f || ch < 2f) return;
+        Vector3[] c = new Vector3[4];
+        vp.GetWorldCorners(c);
+        float x0 = Mathf.Min(c[0].x, c[2].x);
+        float x1 = Mathf.Max(c[0].x, c[2].x);
+        float y0 = Mathf.Min(c[0].y, c[2].y);
+        float y1 = Mathf.Max(c[0].y, c[2].y);
+        if (x1 - x0 < 2f || y1 - y0 < 2f) return;
 
-        float ratio = vh / ch;
+        Vector4 clip = new Vector4(x0, y0, x1, y1);
+        int vpId = vp.GetInstanceID();
 
-        // ratio >= 0.38 视为"设置页这种略微超出一页"的内容 -> 缩放装下；
-        // ratio 更小说明是长文本（语言的致谢段），保持原样滚动，别缩成蚂蚁字。
-        float target = (ratio < 0.995f && ratio >= 0.38f) ? ratio : 1f;
-
-        int key = sr.GetInstanceID();
-        float prev;
-        bool known = applied.TryGetValue(key, out prev);
-        bool sameTarget = known && Mathf.Abs(prev - target) < 0.001f;
-        bool sameScale = Mathf.Abs(ct.localScale.x - target) < 0.001f;
-        if (sameTarget && sameScale) return;
-        applied[key] = target;
-
-        ct.localScale = target >= 0.999f ? One : new Vector3(target, target, 1f);
-
-        bool scroll = target >= 0.999f;
-        sr.vertical = scroll;
-        sr.horizontal = false;
-        if (!scroll)
+        Graphic[] gs = ct.GetComponentsInChildren<Graphic>(true);
+        for (int i = 0; i < gs.Length; i++)
         {
-            // 装下了就不许拖，避免滑块/开关的拖动被 ScrollRect 抢走
-            ct.anchoredPosition = Vector2.zero;
+            Graphic g = gs[i];
+            if (g == null) continue;
+            Material src = g.sharedMaterial;
+            if (src == null) continue;
+            // 只处理 shader 真有 _ClipRect 的材质；没有的（部分背景）交给 RectMask2D 管
+            if (!src.HasProperty("_ClipRect")) continue;
+
+            Material cm = Clone(src, vpId);
+            if (cm == null) continue;
+
+            // sharedMaterial 的 setter 对 TMP 会重建网格，只在真的换了才赋值
+            if (!ReferenceEquals(g.sharedMaterial, cm)) g.sharedMaterial = cm;
+
+            cm.SetVector("_ClipRect", clip);
         }
+    }
+
+    private Material Clone(Material src, int vpId)
+    {
+        string key = src.GetInstanceID() + "_" + vpId;
+        Material cm;
+        if (clones.TryGetValue(key, out cm) && cm != null) return cm;
+        cm = new Material(src);
+        cm.name = src.name + " (CuClip)";
+        clones[key] = cm;
+        return cm;
     }
 }

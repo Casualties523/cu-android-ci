@@ -296,11 +296,12 @@ public static class CuUiFit
                 fixedCount++;
                 if (bad.Length < 70) bad.Append(sn).Append(' ');
             }
-            // 裁剪统一走 RectMask2D（_ClipRect 软裁剪），不用 stencil Mask：
-            // TMP 默认 _StencilComp = Always，根本不参与 stencil 测试，Mask 对它完全无效，
-            // 所以之前"关掉 RectMask2D 只留 Mask"的做法注定让文字穿出面板。
-            // 反过来，TMP 的 _ClipRect 是官方支持的（配合 cu 的真 TMP SDF shader），
-            // 所以这里给每个 ScrollRect 的 viewport 都补上 RectMask2D，并禁掉同对象上的 Mask。
+            // 裁剪统一由 CuScrollClip 直接写材质 _ClipRect 完成。
+            // 这里必须"不启用" RectMask2D：RectMask2D 会通过 CanvasRenderer.EnableRectClipping
+            // 给每个 renderer 塞 per-renderer 的裁剪矩形，优先级高于材质属性，
+            // 会把 CuScrollClip 写进材质的 _ClipRect 顶掉（而它自己算的矩形又对不上，
+            // 这就是 r57 起设置行一直穿出面板、却又没被裁掉的原因）。
+            // stencil Mask 同样禁掉：TMP 材质 _StencilComp = Always，压根不参与 stencil 测试。
             int swapped = 0;
             ScrollRect[] srs = Object.FindObjectsOfType<ScrollRect>(true);
             for (int i = 0; i < srs.Length; i++)
@@ -312,8 +313,7 @@ public static class CuUiFit
                 Mask mk = vp.GetComponent<Mask>();
                 if (mk != null) mk.enabled = false;
                 RectMask2D rm = vp.GetComponent<RectMask2D>();
-                if (rm == null) rm = vp.AddComponent<RectMask2D>();
-                if (!rm.enabled) rm.enabled = true;
+                if (rm != null) rm.enabled = false;
                 swapped++;
             }
             ClipReport = "fixed " + fixedCount + " mask " + swapped + (bad.Length > 0 ? "[" + bad.ToString().TrimEnd() + "]" : "");
