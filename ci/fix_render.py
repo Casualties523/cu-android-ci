@@ -351,6 +351,7 @@ SH_LIQUID = r'''Shader "%(NAME)s"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            #pragma multi_compile_local USE_SHAPE_LIGHT_TYPE_0 USE_SHAPE_LIGHT_TYPE_1 USE_SHAPE_LIGHT_TYPE_2 USE_SHAPE_LIGHT_TYPE_3
             #include "UnityCG.cginc"
 
             struct appdata_t
@@ -365,6 +366,7 @@ SH_LIQUID = r'''Shader "%(NAME)s"
                 float4 pos   : SV_POSITION;
                 fixed4 color : COLOR;
                 float2 uv    : TEXCOORD0;
+                float4 screenPos : TEXCOORD1;
             };
 
             sampler2D _MainTex;
@@ -375,23 +377,71 @@ SH_LIQUID = r'''Shader "%(NAME)s"
             float _CuLiquidAlpha;
             float _CuLiquidWhiten;
 
+            float  _UseSceneLighting;
+            float  _HDREmulationScale;
+#ifdef USE_SHAPE_LIGHT_TYPE_0
+            sampler2D _ShapeLightTexture0; float2 _ShapeLightBlendFactors0; float4 _ShapeLightMaskFilter0; float4 _ShapeLightInvertedFilter0;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_1
+            sampler2D _ShapeLightTexture1; float2 _ShapeLightBlendFactors1; float4 _ShapeLightMaskFilter1; float4 _ShapeLightInvertedFilter1;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_2
+            sampler2D _ShapeLightTexture2; float2 _ShapeLightBlendFactors2; float4 _ShapeLightMaskFilter2; float4 _ShapeLightInvertedFilter2;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_3
+            sampler2D _ShapeLightTexture3; float2 _ShapeLightBlendFactors3; float4 _ShapeLightMaskFilter3; float4 _ShapeLightInvertedFilter3;
+#endif
+
+            void AccumLight (sampler2D tex, float2 suv, float2 blend, float4 mask, float4 inv,
+                             inout float3 addv, inout float3 mulv)
+            {
+                float3 L = tex2D(tex, suv).rgb;
+                if (dot(mask, mask) != 0.0) L *= dot(float4(1,1,1,1) - inv, mask);
+                addv += L * blend.x;
+                mulv += L * blend.y;
+            }
+
             v2f vert (appdata_t v)
             {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv;
                 o.color = v.color * _Color * _RendererColor;
+                o.screenPos = ComputeScreenPos(o.pos);
                 return o;
             }
 
             fixed4 frag (v2f i) : SV_Target
             {
+                float2 suv = i.screenPos.xy / max(i.screenPos.w, 1e-5);
+
                 fixed4 c = tex2D(_MainTex, i.uv);
                 if (_HasGraphTex > 0.5) c = tex2D(_GraphTex, i.uv);
                 c *= i.color;
                 // 淡透明：压 alpha，把纯色往白提一点，避免一大块饱和蓝
                 c.rgb = lerp(c.rgb, fixed3(1, 1, 1), _CuLiquidWhiten);
                 c.a *= _CuLiquidAlpha;
+
+                float3 addv = 0, mulv = 0;
+#ifdef USE_SHAPE_LIGHT_TYPE_0
+                AccumLight(_ShapeLightTexture0, suv, _ShapeLightBlendFactors0, _ShapeLightMaskFilter0, _ShapeLightInvertedFilter0, addv, mulv);
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_1
+                AccumLight(_ShapeLightTexture1, suv, _ShapeLightBlendFactors1, _ShapeLightMaskFilter1, _ShapeLightInvertedFilter1, addv, mulv);
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_2
+                AccumLight(_ShapeLightTexture2, suv, _ShapeLightBlendFactors2, _ShapeLightMaskFilter2, _ShapeLightInvertedFilter2, addv, mulv);
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_3
+                AccumLight(_ShapeLightTexture3, suv, _ShapeLightBlendFactors3, _ShapeLightMaskFilter3, _ShapeLightInvertedFilter3, addv, mulv);
+#endif
+#if !defined(USE_SHAPE_LIGHT_TYPE_0) && !defined(USE_SHAPE_LIGHT_TYPE_1) && !defined(USE_SHAPE_LIGHT_TYPE_2) && !defined(USE_SHAPE_LIGHT_TYPE_3)
+                addv = 1.0;
+#endif
+                // 岩浆/油/藻/污水都带 _ShapeLightTexture：受光才能跟洞穴亮度对得上
+                float3 lit = _HDREmulationScale * (addv * c.rgb + mulv) - c.rgb;
+                c.rgb = max(c.rgb + lit * _UseSceneLighting, 0.0);
+
                 return c;
             }
             ENDCG
@@ -899,6 +949,126 @@ SH_LIT = r'''Shader "%(NAME)s"
 }
 '''
 
+SH_LIMB = r'''Shader "%(NAME)s"
+{
+    // 复刻 1.0.2 安卓包 Shader Graphs/Limb（角色/商人肉体、肢体）。
+    // 与 HumanShader 不同：Limb 真的采 _MainTex 的 RGB 当美术图，再叠 _OverlayTex（血/脏），
+    // 颜色最后乘 Light2D 光照图。原版还有 _Wetness 让 uv 沿 v 轴抖（泡水时的"湿"），此处保留为轻量抖动。
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _OverlayTex ("Overlay Texture", 2D) = "white" {}
+        _OverlayVis ("Overlay Visibility", Range(0,1)) = 0
+        _Wetness ("Wetness", Range(0,1)) = 0
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #pragma multi_compile_local USE_SHAPE_LIGHT_TYPE_0 USE_SHAPE_LIGHT_TYPE_1 USE_SHAPE_LIGHT_TYPE_2 USE_SHAPE_LIGHT_TYPE_3
+            #include "UnityCG.cginc"
+
+            struct appdata_t { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; float4 screenPos : TEXCOORD1; };
+
+            sampler2D _MainTex;
+            float4 _MainTex_TexelSize;
+            sampler2D _OverlayTex;
+            float _OverlayVis;
+            float _Wetness;
+            fixed4 _Color, _RendererColor;
+
+            float  _UseSceneLighting;
+            float  _HDREmulationScale;
+#ifdef USE_SHAPE_LIGHT_TYPE_0
+            sampler2D _ShapeLightTexture0; float2 _ShapeLightBlendFactors0; float4 _ShapeLightMaskFilter0; float4 _ShapeLightInvertedFilter0;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_1
+            sampler2D _ShapeLightTexture1; float2 _ShapeLightBlendFactors1; float4 _ShapeLightMaskFilter1; float4 _ShapeLightInvertedFilter1;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_2
+            sampler2D _ShapeLightTexture2; float2 _ShapeLightBlendFactors2; float4 _ShapeLightMaskFilter2; float4 _ShapeLightInvertedFilter2;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_3
+            sampler2D _ShapeLightTexture3; float2 _ShapeLightBlendFactors3; float4 _ShapeLightMaskFilter3; float4 _ShapeLightInvertedFilter3;
+#endif
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color * _RendererColor;
+                o.screenPos = ComputeScreenPos(o.pos);
+                return o;
+            }
+
+            void AccumLight (sampler2D tex, float2 suv, float2 blend, float4 mask, float4 inv,
+                             inout float3 addv, inout float3 mulv)
+            {
+                float3 L = tex2D(tex, suv).rgb;
+                if (dot(mask, mask) != 0.0) L *= dot(float4(1,1,1,1) - inv, mask);
+                addv += L * blend.x;
+                mulv += L * blend.y;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float2 suv = i.screenPos.xy / max(i.screenPos.w, 1e-5);
+
+                // 湿身：原版用一张噪点沿 v 轴推 uv（*0.4），这里直接用顶点 uv 做等价抖动
+                float2 uv = i.uv;
+                float wet = _Wetness * tex2D(_MainTex, uv).a;
+                uv.y += _MainTex_TexelSize.w * wet * 0.4;
+
+                float4 art = tex2D(_MainTex, uv);
+                float3 alb = art.rgb;
+                // 血迹/脏污叠加层（原版 _OverlayVis 控制显隐）
+                alb = lerp(alb, tex2D(_OverlayTex, uv).rgb, saturate(_OverlayVis));
+                alb *= i.color.rgb;
+                float a = art.a * i.color.a;
+                if (a <= 0.0001) discard;
+
+                float3 addv = 0, mulv = 0;
+#ifdef USE_SHAPE_LIGHT_TYPE_0
+                AccumLight(_ShapeLightTexture0, suv, _ShapeLightBlendFactors0, _ShapeLightMaskFilter0, _ShapeLightInvertedFilter0, addv, mulv);
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_1
+                AccumLight(_ShapeLightTexture1, suv, _ShapeLightBlendFactors1, _ShapeLightMaskFilter1, _ShapeLightInvertedFilter1, addv, mulv);
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_2
+                AccumLight(_ShapeLightTexture2, suv, _ShapeLightBlendFactors2, _ShapeLightMaskFilter2, _ShapeLightInvertedFilter2, addv, mulv);
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_3
+                AccumLight(_ShapeLightTexture3, suv, _ShapeLightBlendFactors3, _ShapeLightMaskFilter3, _ShapeLightInvertedFilter3, addv, mulv);
+#endif
+#if !defined(USE_SHAPE_LIGHT_TYPE_0) && !defined(USE_SHAPE_LIGHT_TYPE_1) && !defined(USE_SHAPE_LIGHT_TYPE_2) && !defined(USE_SHAPE_LIGHT_TYPE_3)
+                addv = 1.0;
+#endif
+
+                float3 lit = _HDREmulationScale * (addv * alb + mulv) - alb;
+                float3 col = alb + lit * _UseSceneLighting;
+
+                return fixed4(max(col, 0.0), a);
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 SH_SDF = r'''Shader "%(NAME)s"
 {
     Properties
@@ -1330,15 +1500,19 @@ def pick_template(name):
     if "fogshader" in n:
         return "fog", SH_FOG
 
-    # 人物/肢体：原版是 2D 受光 shader（_ShapeLightTexture0~3），不是平贴图。
-    if "humanshader" in n or "limbmaterial" in n or n.endswith("/limb") or n == "limb":
+    # 肢体/肉体（角色、商人）：采 _MainTex 美术图 + _OverlayTex 血迹 + 受光。
+    if "limbmaterial" in n or n.endswith("/limb") or n == "limb":
+        return "limb", SH_LIMB
+
+    # HumanShader 原版 albedo 就是 0.8*噪声，只取 _MainTex 的 A，走噪声受光模板。
+    if "humanshader" in n:
         return "lit", SH_LIT
 
     # 只认纯净水：DirtWaterShader 不采样 _CameraSortingLayerTexture（算法不同），仍走液体模板。
     if "watershader" in n and "dirtwater" not in n:
         return "water", SH_WATER
-    # 其余液体先沿用淡透明模板，等逐个按 GLSL 重写；不含 magma（靠 _EmmisTex 发光）。
-    for kw in ("liquidfill", "algaeshader", "sapshader", "oilshader",
+    # 其余液体走淡透明 + 受光模板。magma 也在这里（36 处 _ShapeLightTexture，不采屏幕图，靠流动+受光）。
+    for kw in ("liquidfill", "algaeshader", "sapshader", "oilshader", "magmashader",
                "redsludgeshader", "dirtwatershader", "rainshader"):
         if kw in n:
             return "liquid", SH_LIQUID
