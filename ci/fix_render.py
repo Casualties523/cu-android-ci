@@ -120,6 +120,9 @@ SH_SPRITE_POST = r'''Shader "%(NAME)s"
             fixed4 frag (v2f i) : SV_Target
             {
                 fixed4 c = tex2D(_MainTex, i.uv);
+                // 同 SH_SPRITE：Shader Graph 材质的真贴图在 _GraphTex 上，_MainTex 是空的。
+                // 地形/背景这一层若拿空贴图，采样结果就是纯白 —— 直接表现为洞窟缺口全白。
+                if (_HasGraphTex > 0.5) c = tex2D(_GraphTex, i.uv);
                 c *= i.color;
                 // ---- 观感补偿：原版靠 URP 后处理（Volume 的颗粒/暗角/色差）出氛围，
                 // 后处理 shader 反导出后是空壳，画面就变成"全平全亮"。这里在像素着色里
@@ -202,6 +205,8 @@ SH_SPRITE = r'''Shader "%(NAME)s"
             };
 
             sampler2D _MainTex;
+            sampler2D _GraphTex;
+            float _HasGraphTex;
             fixed4 _Color;
             fixed4 _RendererColor;
 
@@ -217,6 +222,11 @@ SH_SPRITE = r'''Shader "%(NAME)s"
             fixed4 frag (v2f i) : SV_Target
             {
                 fixed4 c = tex2D(_MainTex, i.uv);
+                // Shader Graph 反导出的材质，真贴图绑在 _SampleTexture2D_xxxxxx 这类自动
+                // 命名的属性上，_MainTex 是空的（{fileID: 0}）。material_fix() 会把那张图
+                // 复制进 _GraphTex 并置 _HasGraphTex=1 —— 但模板此前只采样 _MainTex，
+                // 空贴图返回纯白。液体整块白、墙洞挖不出洞、采集物一片花白，都出自这一处。
+                if (_HasGraphTex > 0.5) c = tex2D(_GraphTex, i.uv);
                 c *= i.color;
                 return c;
             }
@@ -1026,10 +1036,26 @@ def material_fix():
             "        m_Offset: {x: 0, y: 0}\n" % guid
         )
         t = t.replace("    m_TexEnvs:\n", "    m_TexEnvs:\n" + ins, 1)
-        if "    m_Floats:" in t:
+        # 置 _HasGraphTex = 1。注意这里必须兼容 `m_Floats: {}`（空 map 的行内写法）——
+        # 之前只 replace "    m_Floats:\n"，遇到 OilShader / SapShader 这种空 map
+        # 就静默匹配不到，图接进 _GraphTex 了但开关没打开，shader 那边回退分支永远
+        # 不进入，等于白接；液体依旧整块白。
+        if re.search(r"\n    m_Floats:\s*\{\}[ \t]*\n", t):
+            t = re.sub(r"\n    m_Floats:\s*\{\}[ \t]*\n",
+                       "\n    m_Floats:\n      _HasGraphTex: 1\n", t, count=1)
+        elif re.search(r"\n    m_Floats:[ \t]*\n", t):
             t = t.replace("    m_Floats:\n", "    m_Floats:\n      _HasGraphTex: 1\n", 1)
-        else:
-            t = t.replace("    m_Colors:\n", "    m_Floats:\n      _HasGraphTex: 1\n    m_Colors:\n", 1)
+        elif re.search(r"\n    m_Colors:\s*\{\}[ \t]*\n", t):
+            t = re.sub(r"\n    m_Colors:\s*\{\}[ \t]*\n",
+                       "\n    m_Floats:\n      _HasGraphTex: 1\n    m_Colors: {}\n", t, count=1)
+        elif re.search(r"\n    m_Colors:[ \t]*\n", t):
+            t = t.replace("    m_Colors:\n",
+                          "    m_Floats:\n      _HasGraphTex: 1\n    m_Colors:\n", 1)
+        elif "    m_SavedProperties:\n" in t:
+            t = t.replace("    m_SavedProperties:\n",
+                          "    m_SavedProperties:\n    m_Floats:\n      _HasGraphTex: 1\n", 1)
+        if not re.search(r"_HasGraphTex:\s*1", t):
+            log("WARN %s 没能置上 _HasGraphTex，_GraphTex 会白接" % os.path.basename(mat))
         write(mat, t)
         n += 1
     log("materials wired to _GraphTex: %d" % n)

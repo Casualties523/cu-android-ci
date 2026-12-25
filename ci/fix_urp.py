@@ -25,6 +25,9 @@ URP_NS = (
     "hidden/core",
     "hidden/composter",
     "hidden/compositor",
+    # r77：2D 阴影四个 shader 不在这几个前缀下，一直漏着没恢复，
+    # 后果是投影/阴影全按空壳算（不透明白）。包里本来就有同名真身。
+    "hidden/shadow",
 )
 
 

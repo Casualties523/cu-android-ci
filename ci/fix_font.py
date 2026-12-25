@@ -66,8 +66,17 @@ EN_FONTS = [
     "LiquidCrystal-BoldItalic SDF", "NotoAscii",
 ]
 
-HOOK_FONTS = ["Retro GamingPix", "Retro Gaming SDF"]
-CLEAR_FONTS = [f for f in EN_FONTS if f not in HOOK_FONTS]
+HOOK_FONTS = list(EN_FONTS)
+CLEAR_FONTS = []
+# r77：改回全挂。
+# r53 当时只给两个正文字体挂链、其余 fallback 全清空，理由是 unifont 还在出问题，
+# 怕它把别的界面一起拖下去。但副作用是：悬停提示、对话、物品描述用的是
+# ConsoleFont / ExpSpeak 这类本来只做英文的科幻字体，它们自身没有中文，
+# fallback 被清空后就没地方取字，TMP 判定"放不下"，整段被省略成「…」——
+# 就是实机上看到的"角色哑巴，只会点点点"。
+# 现在 unifont 早已稳定（r57 起正文整段成句），这个清理没必要了。
+# fallback 只在该字体缺这个字符时才启用：ASCII 本来就有，不受影响；
+# 只有中文才落到 unifont，风格不会串。
 
 META_FONT = """fileFormatVersion: 2
 guid: %s
