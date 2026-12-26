@@ -1312,11 +1312,16 @@ SH_WALLHOLE = r'''Shader "%(NAME)s"
     }
     SubShader
     {
-        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        // 原版导出的标签是 RenderType=Opaque：靠 _MainTex 的 A 做 discard 裁切、并且写深度。
+        // 之前按半透精灵写成 Transparent + ZWrite Off，这张"背景板"就排到透明队列最后画，
+        // 直接压到地形/人物前面把整屏糊住（层 10 那片暗红石纹就是这么来的）。
+        Tags { "Queue"="Geometry" "IgnoreProjector"="True" "RenderType"="Opaque" "PreviewType"="Plane" }
         Cull Off
         Lighting Off
+        // 只挪到 Geometry 队列（不透明 pass 先画），但不写深度：它是一张整屏背景板，
+        // 写深度反而可能把后面的东西咬掉。地形是透明队列，后画天然盖在它上面。
         ZWrite Off
-        Blend SrcAlpha OneMinusSrcAlpha
+        Blend Off
         Pass
         {
             CGPROGRAM
