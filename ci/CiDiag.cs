@@ -379,7 +379,18 @@ public class CiDiag : MonoBehaviour
                 ParticleSystemRenderer r = all[i].GetComponent<ParticleSystemRenderer>();
                 if (r != null && r.enabled) wxOn++;
             }
-            return "liq=" + liqOn + "/" + liq + " weather=" + wxOn + "/" + wx;
+            string gl = "";
+            try
+            {
+                UnityEngine.Texture cst = Shader.GetGlobalTexture("_CameraSortingLayerTexture");
+                UnityEngine.Texture sl0 = Shader.GetGlobalTexture("_ShapeLightTexture0");
+                UnityEngine.Texture sl1 = Shader.GetGlobalTexture("_ShapeLightTexture1");
+                gl = " bgOk=" + ((cst != null) ? 1 : 0)
+                   + " lit0=" + ((sl0 != null) ? 1 : 0)
+                   + " lit1=" + ((sl1 != null) ? 1 : 0);
+            }
+            catch { }
+            return "liq=" + liqOn + "/" + liq + " weather=" + wxOn + "/" + wx + gl;
         }
         catch (System.Exception e) { return "wx err " + e.GetType().Name; }
     }

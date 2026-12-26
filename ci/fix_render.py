@@ -553,6 +553,22 @@ SH_LIQ_WATER = _liq_shader(
                 if (a <= 0.002) discard;
                 return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
 
+# 雨：RainMat 的贴图属性名和液体不是一套（_SampleTexture2D_435d… / _4a4e…），
+# 之前临时挂脏水模板，属性名对不上 => 采样拿到白图，雨看起来像什么都没有。
+_LIQ_TEX1_RAIN = "_SampleTexture2D_435d1cc1870a4957a8fd368742c119e4_Texture_1_Texture2D"
+_LIQ_TEX2_RAIN = "_SampleTexture2D_4a4e932e2304493fb47c99c2e99c25b2_Texture_1_Texture2D"
+
+SH_LIQ_RAIN = _liq_shader(
+    props=_liq_props(_LIQ_TEX1_RAIN, _LIQ_TEX2_RAIN, "Rain Surface", "Rain Mask"),
+    decl="            sampler2D %s;\n            sampler2D %s;" % (_LIQ_TEX1_RAIN, _LIQ_TEX2_RAIN),
+    frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
+                fixed4 surf = tex2D(%s, surfUV);
+                float mask = tex2D(%s, i.uv).w;
+                fixed3 col = surf.rgb * i.color.rgb;
+                float a = mask * surf.a * i.color.a;
+                if (a <= 0.002) discard;
+                return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1_RAIN, _LIQ_TEX2_RAIN))
+
 # 脏水/地下水：先围绕 0.2176 压对比度（0.4 倍），再乘 0.591/0.488/0.426 的土色
 SH_LIQ_DIRT = _liq_shader(
     props=_liq_props(_LIQ_TEX1, _LIQ_TEX2, "Dirt Surface", "Liquid Mask"),
@@ -849,13 +865,20 @@ SH_ABER = r'''Shader "%(NAME)s"
 
 SH_FOG = r'''Shader "%(NAME)s"
 {
-    // 复刻 1.0.2 安卓包 Shader Graphs/FogShader：屏幕空间"离玩家距离"径向灰雾。
-    // 原版常数：颜色 0.47255 深灰、d*0.1-1.4 后乘 0.45、alpha 下限 0.2、双频噪声 20.7/10.35。
+    // 复刻 1.0.2 安卓包 Shader Graphs/FogShader（从 hlslcc GLSL 逐句还原）：
+    //   1) 用 _CameraInvVP 把屏幕 uv 反投影成世界 xy（原版 hlslcc_mtx4x4unity_MatrixInvVP 那一段），
+    //      所以离玩家的距离是"每像素"算出来的，天然是以玩家为中心的径向范围；
+    //   2) d = length(world.xy - _PlayerPos.xy)，_PlayerPos 由 PlayerCamera 每帧 SetVector 写入；
+    //   3) a = noise*0.5 + (d*0.1 - 1.4)*0.45，再 max(a, d*0.01)、max(a, 0.2)、min(a, 1)；
+    //   4) 颜色固定 0.47255 灰，最后乘顶点色（sprite color 的 alpha 就是 SetFog 的雾浓度）。
+    // 之前那版用顶点世界坐标算距离：雾片是整张世界大小，屏幕边缘 d 直接几十上百，
+    // 于是 d*0.1-1.4 顶满 → 整屏一片白。改成逐像素反投影后就回到"角色周围薄、远处厚"。
     Properties
     {
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
         _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+        _PlayerPos ("Player Pos", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -873,18 +896,25 @@ SH_FOG = r'''Shader "%(NAME)s"
             #include "UnityCG.cginc"
 
             struct appdata_t { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
-            struct v2f { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; float3 wpos : TEXCOORD1; };
+            struct v2f
+            {
+                float4 pos       : SV_POSITION;
+                float4 color     : COLOR;
+                float2 uv        : TEXCOORD0;
+                float4 screenPos : TEXCOORD1;
+            };
 
             sampler2D _MainTex;
             fixed4 _Color, _RendererColor;
-            float4 _PlayerPos;      // WorldGeneration 每帧写玩家位置
+            float4 _PlayerPos;
+            float4x4 unity_MatrixInvVP;
 
             v2f vert (appdata_t v)
             {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv;
-                o.wpos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.screenPos = ComputeScreenPos(o.pos);
                 o.color = v.color * _Color * _RendererColor;
                 return o;
             }
@@ -898,28 +928,40 @@ SH_FOG = r'''Shader "%(NAME)s"
 
             float vnoise (float2 p)
             {
-                float2 i = floor(p), f = frac(p);
+                float2 ip = floor(p);
+                float2 f = frac(p);
                 float2 u = f * f * (3.0 - 2.0 * f);
-                float a = hash21(i);
-                float b = hash21(i + float2(1.0, 0.0));
-                float c = hash21(i + float2(0.0, 1.0));
-                float d = hash21(i + float2(1.0, 1.0));
+                float a = hash21(ip);
+                float b = hash21(ip + float2(1.0, 0.0));
+                float c = hash21(ip + float2(0.0, 1.0));
+                float d = hash21(ip + float2(1.0, 1.0));
                 return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
             }
 
             fixed4 frag (v2f i) : SV_Target
             {
-                float2 suv = i.uv + _WorldSpaceCameraPos.xy * 0.005 + _Time.x * float2(0.05, -0.04);
-                float n = (vnoise(suv * 20.7) + vnoise(suv * 10.35 + 7.3)) * 0.5;
+                float2 suv = i.screenPos.xy / max(i.screenPos.w, 1e-5);
+                if (_ProjectionParams.x < 0.0) suv.y = 1.0 - suv.y;
 
-                // 离玩家多远。原版 cbuffer 里只有 _WorldSpaceCameraPos，没有"玩家坐标"这个
-                // 全局量 —— 之前模板读 _PlayerPos，而这个 uniform 游戏从来没写过，恒为 (0,0,0)，
-                // 于是"距离"实际是"离世界原点的距离"，地下一深就恒为几百上千 → alpha 顶到 1，
-                // 整屏一层均匀蓝雾、能见度 0。这游戏相机就是跟玩家走的，直接拿相机 XY 当玩家 XY。
-                float d = distance(i.wpos.xy, _WorldSpaceCameraPos.xy);
+                float aspect = max(_ScreenParams.x, 1.0) / max(_ScreenParams.y, 1.0);
+                float2 nuv = float2(suv.x, suv.y / aspect)
+                           + _WorldSpaceCameraPos.xy * 0.005
+                           + float2(_Time.x * 0.05, 0.0);
+                float n = (vnoise(nuv * 20.7) + vnoise(nuv * 10.35 + 7.3)) * 0.5;
 
-                float a = n * 0.5 + (d * 0.1 - 1.4) * 0.45;
-                a = saturate(max(a, d * 0.01));
+                // 逐像素反投影到世界坐标，再算到玩家的距离（原版就是这一步决定"雾以角色为中心")
+                float2 ndc = suv * 2.0 - 1.0;
+                float4 wp = mul(unity_MatrixInvVP, float4(ndc, 0.0, 1.0));
+                float2 wxy = wp.xy / (abs(wp.w) < 1e-5 ? 1.0 : wp.w);
+
+                float2 pp = _PlayerPos.xy;
+                if (dot(pp, pp) < 1e-4) pp = _WorldSpaceCameraPos.xy;
+
+                float d = distance(wxy, pp);
+                float a = 0.45 * (d * 0.1 - 1.4) + n * 0.5;
+                a = max(a, d * 0.01);
+                a = max(a, 0.2);
+                a = min(a, 1.0);
 
                 fixed4 c = fixed4(0.472552717, 0.472552717, 0.472552717, a);
                 return c * i.color;
@@ -928,8 +970,7 @@ SH_FOG = r'''Shader "%(NAME)s"
         }
     }
     Fallback Off
-}
-'''
+}'''
 
 SH_LIT = r'''Shader "%(NAME)s"
 {
@@ -1834,9 +1875,9 @@ def pick_template(name):
         return "liquid", SH_LIQ_SLUDGE
     if "liquidfill" in n:
         return "liquid", SH_LIQ_FILL
-    # 雨滴/雪单独模板还没做，这轮先保持原样（旧液体模板），下一批单独处理。
+    # 雨：RainMat 的贴图属性名和液体不同，必须走自己的模板（否则取白图=看不见雨）
     if "rainshader" in n:
-        return "liquid", SH_LIQ_DIRT
+        return "liquid", SH_LIQ_RAIN
     # 渐进破坏必须单独一套：它的观感全靠 _Progress 推两张叠加层，
     # 走普通精灵模板就只剩第一张图，被打和没被打一模一样。
     if "progressivedestruct" in n or "destruct" in n:
