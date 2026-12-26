@@ -21,6 +21,7 @@ public class CiDiag : MonoBehaviour
     // 诊断面板默认关闭。三指呼出手势已移除（误触率高），仅在需要排障时改回 true 重新出包。
     private bool show = false;
     private float tapTime = -1f;
+    private float fourHold;
 
     /// <summary>语言包实际命中来源（Resources / APK assets / miss），由 Locale 的 CI 回退块写入。</summary>
     public static string LangSource = "?";
@@ -111,7 +112,26 @@ public class CiDiag : MonoBehaviour
 
     private void Update()
     {
-        // 三指切换诊断面板的手势已移除。show 固定 false，面板不再出现。
+        // 排障用的诊断面板：四指同时按住 1 秒呼出/收起（三指太容易误触，改成四指）。
+        // 平时 hide，不影响正常游玩。
+        try
+        {
+            if (Input.touchCount >= 4)
+            {
+                fourHold += Time.unscaledDeltaTime;
+                if (fourHold > 1f)
+                {
+                    show = !show;
+                    fourHold = -999f;
+                    if (show) RefreshUiSnapshot();
+                }
+            }
+            else if (fourHold > -900f)
+            {
+                fourHold = 0f;
+            }
+        }
+        catch { }
         if (Time.unscaledTime >= uiNext)
         {
             uiNext = Time.unscaledTime + 3f;
@@ -150,6 +170,63 @@ public class CiDiag : MonoBehaviour
             return "gen load=" + lo + " gen=" + (w.generatingWorld ? 1 : 0) + " " + w.chunkWidth + "x" + w.chunkHeight + " text=" + t;
         }
         catch (System.Exception e) { return "gen err " + e.GetType().Name; }
+    }
+
+    // ---- moodle（左下角状态图标）诊断 ----
+    // 图标链任何一处抛异常都会让"这一批"状态一个都不生成，所以这里只记最后一次原因，
+    // 面板上看 moodle 一行就能判断到底是没建、建了透明，还是根本没跑到。
+    public static string MoodleReport = "-";
+    private static int moodleIcons = -1;
+    private static int moodleBgs = -1;
+
+    public static void NoteMoodle(string why)
+    {
+        try
+        {
+            MoodleReport = why;
+            warnCount++;
+            if (entries.Count >= 40) entries.RemoveAt(0);
+            entries.Add(new Entry { msg = "[moodle] " + why, type = LogType.Warning });
+        }
+        catch { }
+    }
+
+    public static void NoteMoodleIcons(int icons, int bgs)
+    {
+        moodleIcons = icons;
+        moodleBgs = bgs;
+    }
+
+    /// <summary>一行看完 moodle 全链路：控制器在不在、容器有几个子物体、alpha 门槛、图标字典数量。</summary>
+    private static string MoodleLine()
+    {
+        try
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder("moodle ");
+            MoodleManager mm = MoodleManager.main;
+            if (mm == null)
+            {
+                sb.Append("MGR NULL  ");
+            }
+            else
+            {
+                int kids = mm.moodles != null ? mm.moodles.childCount : -1;
+                sb.Append("kids=").Append(kids)
+                  .Append(" side=").Append(mm.sideMoodles ? 1 : 0)
+                  .Append(" icons=").Append(moodleIcons)
+                  .Append(" bg=").Append(moodleBgs).Append(' ');
+            }
+            sb.Append("last=").Append(MoodleReport).Append(' ');
+            PlayerCamera pc = PlayerCamera.main;
+            if (pc != null)
+            {
+                sb.Append("black=").Append(pc.blackAmount.ToString("0.###"))
+                  .Append(" gate=").Append(PlayerCamera.GetUnconsciousBlack().ToString("0.###"))
+                  .Append(" unchip=").Append(WorldGeneration.unchipped ? 1 : 0);
+            }
+            return sb.ToString();
+        }
+        catch (System.Exception e) { return "moodle err " + e.GetType().Name; }
     }
 
     /// <summary>guard 只记一次，避免每帧刷屏。</summary>
@@ -285,6 +362,7 @@ public class CiDiag : MonoBehaviour
             try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
             lines.Add("lang " + LangSource);
             lines.Add(PlayerLine());
+            lines.Add(MoodleLine());
             lines.Add(GenLine());
             try { lines.Add("menu " + CuMainMenu.Report); } catch { }
             int s0 = System.Math.Max(0, entries.Count - 3);
