@@ -222,16 +222,16 @@ public class CiDiag : MonoBehaviour
             if (panelStyle == null)
             {
                 panelStyle = new GUIStyle(GUI.skin.label);
-                panelStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(Screen.height * 0.017f));
+                panelStyle.fontSize = Mathf.Max(11, Mathf.RoundToInt(Screen.height * 0.0138f));
                 panelStyle.wordWrap = false;
             }
             float fs = panelStyle.fontSize;
             float lh = fs + 4f;
 
-            // 左上角常驻 DIAG 开关：点一下开、再点一下关（面板关着也在，方便召唤）
-            float bw = Mathf.Max(110f, Screen.height * 0.10f);
-            float bh = Mathf.Max(48f, Screen.height * 0.048f);
-            btnPos = new Vector2(8f, 8f);
+            // 常驻 DIAG 开关：点一下开、再点一下关（放右上角，别压住老图的左上半屏版面）
+            float bw = Mathf.Max(96f, Screen.height * 0.085f);
+            float bh = Mathf.Max(40f, Screen.height * 0.042f);
+            btnPos = new Vector2(Screen.width - bw - 8f, 8f);
             btnSize = new Vector2(bw, bh);
             GUI.color = panelOn ? new Color(0.10f, 0.55f, 0.36f, 0.92f) : new Color(0f, 0f, 0f, 0.55f);
             GUI.DrawTexture(new Rect(btnPos.x, btnPos.y, bw, bh), Texture2D.whiteTexture);
@@ -249,18 +249,19 @@ public class CiDiag : MonoBehaviour
                 panelLines = PanelLines();
             }
             int n = (panelLines == null) ? 0 : panelLines.Length;
-            float w = Mathf.Min(Screen.width * 0.92f, 2000f);
-            float top = btnPos.y + bh + 6f;
+            // 老版面：贴着左上角、宽度约半屏、行高 = 字号 + 4，一屏放得下 18 行
+            float w = Mathf.Min(Screen.width * 0.52f, 1400f);
+            float top = 6f;
             float h = lh * n + 12f;
             if (top + h > Screen.height - 8f) h = Screen.height - 8f - top;
             GUI.color = new Color(0f, 0f, 0f, 0.62f);
-            GUI.DrawTexture(new Rect(btnPos.x, top, w, h), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(6f, top, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            float y = top + 6f;
+            float y = top + 4f;
             for (int i = 0; i < n; i++)
             {
                 if (y + lh > top + h + 1f) break;
-                GUI.Label(new Rect(btnPos.x + 8f, y, w - 16f, lh), panelLines[i], panelStyle);
+                GUI.Label(new Rect(12f, y, w - 18f, lh), panelLines[i], panelStyle);
                 y += lh;
             }
         }
@@ -293,18 +294,18 @@ public class CiDiag : MonoBehaviour
     private static string[] PanelLines()
     {
         List<string> outLines = new List<string>();
-        System.Text.StringBuilder head = new System.Text.StringBuilder();
-        head.Append("fps=").Append(Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.smoothDeltaTime)));
+        string tag = "";
         float left = PanelAutoCloseIn;
-        if (left >= 0f) head.Append("  [auto-close ").Append(Mathf.CeilToInt(left)).Append("s]");
-        else head.Append("  [pinned]");
-        outLines.Add(head.ToString());
+        if (left >= 0f) tag = "  [ac " + Mathf.CeilToInt(left) + "s]";
+        else tag = "  [pinned]";
         try
         {
             string[] ls = Lines();
-            for (int i = 0; i < ls.Length; i++) outLines.Add(ls[i]);
+            for (int i = 0; i < ls.Length; i++)
+                outLines.Add(i == 0 ? (ls[i] + tag) : ls[i]);
         }
         catch { }
+        if (outLines.Count == 0) outLines.Add(tag.Trim());
         try { outLines.Add(ShaderLine()); } catch { }
         try { outLines.Add(FluidLine()); } catch { }
         return outLines.ToArray();
