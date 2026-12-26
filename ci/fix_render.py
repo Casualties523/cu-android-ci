@@ -1809,6 +1809,86 @@ SH_NEUTRAL = r'''Shader "%(NAME)s"
 '''
 
 
+SH_DAMAGE = r'''Shader "%(NAME)s"
+{
+    // 复刻 1.0.2 安卓包 Shader Graphs/DamageScreen 的辐射一支：
+    //   r1 = frac(sin(dot(t/20, (12.9898,78.233)))*43758.5469); r2 同理用 t
+    //   uv' = uv*(0.5,0.35) + (r1*1000, r2*800)，取 _RadTex
+    //   threshold = 1.05 - _RadAmount；噪声 >= threshold 的通道直接打成白点
+    //   输出 = max(画面, 白点)
+    // 这就是"靠近辐射时屏幕上有颗粒打在身上"的提示。失血红屏/眼球暗角那几支另做，
+    // 这里默认参数下严格等于原画面，不加别的染色。
+    Properties
+    {
+        _MainTex ("Source", 2D) = "white" {}
+        _BlitTexture ("Source", 2D) = "white" {}
+        _RadTex ("Rad", 2D) = "white" {}
+        _BrainTex ("Brain", 2D) = "white" {}
+        _RadAmount ("Rad Amount", Float) = 0
+        _EyeDamage ("Eye Damage", Float) = 0
+        _BrainDamage ("Brain Damage", Float) = 0
+        _Bloodloss ("Bloodloss", Float) = 0
+        _DirectionMult ("Direction Mult", Float) = 1
+        _Pos ("Pos", Vector) = (0,0,0,0)
+    }
+    SubShader
+    {
+        Tags { "RenderPipeline"="UniversalPipeline" }
+        Cull Off
+        ZWrite Off
+        ZTest Always
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            sampler2D _MainTex;
+            sampler2D _RadTex;
+            float4 _RadTex_ST;
+            float _RadAmount;
+
+            struct appdata_t { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float2 uv = i.uv;
+                fixed4 c = tex2D(_MainTex, uv);
+
+                float rad = saturate(_RadAmount);
+                if (rad > 0.001)
+                {
+                    float t  = _Time.y;
+                    float tx = t * 0.05;           // 原版 _TimeParameters.x = t/20
+                    float r1 = frac(sin(dot(float2(tx, tx), float2(12.9898005, 78.2330017))) * 43758.5469);
+                    float r2 = frac(sin(dot(float2(t,  t),  float2(12.9898005, 78.2330017))) * 43758.5469);
+                    float2 suv = uv * float2(0.5, 0.35) + float2(r1 * 1000.0, r2 * 800.0);
+                    float3 sp = tex2D(_RadTex, suv).rgb;
+                    float thr = 1.05 - rad;        // _RadAmount 越大阈值越低 -> 点越多
+                    float3 hit = step(thr, sp);
+                    c.rgb = max(c.rgb, hit);
+                }
+                c.a = 1.0;
+                return c;
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}'''
+
+
 SH_RAD = r'''Shader "%(NAME)s"
 {
     // 复刻 1.0.2 安卓包 Shader Graphs/RadBackground：
@@ -1887,7 +1967,9 @@ def pick_template(name):
         return "bonus", SH_BONUS
     if "aberrationshader" in n:
         return "aber", SH_ABER
-    if "screenpass" in n or "damagescreen" in n:
+    if "damagescreen" in n:
+        return "damage", SH_DAMAGE
+    if "screenpass" in n:
         return "blit", SH_BLIT
     if "textmeshpro" in n:
         if "bitmap" in n or "sprite" in n:
@@ -2468,7 +2550,7 @@ def bind_screen_features():
     plan = (
         ("BonusScreenPass", 1),   # 模糊：泡水 / 昏迷 / 缺氧
         ("AberPass", 1),          # 色散扭曲，参数为 0 时严格直通
-        ("DamagePass", 0),
+        ("DamagePass", 1),   # 辐射颗粒（_RadAmount）+ 失血红屏，默认参数下严格直通
         ("EffectsPass", 0),
     )
     done = []
