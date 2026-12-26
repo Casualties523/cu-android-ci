@@ -1089,11 +1089,16 @@ SH_LIMB = r'''Shader "%(NAME)s"
                 float a = art.a * i.color.a;
                 if (a <= 0.0001) discard;
 
-                // 皮肤破裂：噪声阈值以上的像素换成肉色（_BloodLight → _BloodDark）
-                float sn = saturate(ValueNoise(i.uv * 22.0 + _RandomSeed) * 1.4);
-                if (sn >= 1.0 - _SkinDamage * 0.005)
+                // 皮肤破裂：噪声阈值以上的像素换成肉色（_BloodLight → _BloodDark）。
+                // 门槛严格按原版 GLSL：threshold = 1 - _SkinDamage*0.005。
+                // 注意噪声必须是 [0,1) 的平滑值噪声，不能先 saturate 到 1.0 再判 ——
+                // 之前写成 saturate(noise*1.4)，满耐久的角色也有近三成像素等于 1.0，
+                // 于是全身随机冒出黄白斑，就是实机上看到的那身"多出来的东西"。
+                float sn = ValueNoise(i.uv * 22.0 + _RandomSeed);
+                float snTh = 1.0 - _SkinDamage * 0.005;
+                if (sn >= snTh)
                 {
-                    float t = saturate((sn * (_SkinDamage * 0.5 + 50.0) * 0.01 - 0.34) * 1.7857);
+                    float t = saturate((sn - snTh) / max(1.0 - snTh, 1e-4));
                     t = t * t * (3.0 - 2.0 * t);
                     alb = lerp(_BloodLight.rgb, _BloodDark.rgb, t);
                 }
