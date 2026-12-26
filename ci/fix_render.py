@@ -817,13 +817,14 @@ SH_FOG = r'''Shader "%(NAME)s"
                 float2 suv = i.uv + _WorldSpaceCameraPos.xy * 0.005 + _Time.x * float2(0.05, -0.04);
                 float n = (vnoise(suv * 20.7) + vnoise(suv * 10.35 + 7.3)) * 0.5;
 
-                // 离玩家多远（原版就是拿世界 XY 减玩家 XY 取长度）
-                float d = distance(i.wpos.xy, _PlayerPos.xy);
+                // 离玩家多远。原版 cbuffer 里只有 _WorldSpaceCameraPos，没有"玩家坐标"这个
+                // 全局量 —— 之前模板读 _PlayerPos，而这个 uniform 游戏从来没写过，恒为 (0,0,0)，
+                // 于是"距离"实际是"离世界原点的距离"，地下一深就恒为几百上千 → alpha 顶到 1，
+                // 整屏一层均匀蓝雾、能见度 0。这游戏相机就是跟玩家走的，直接拿相机 XY 当玩家 XY。
+                float d = distance(i.wpos.xy, _WorldSpaceCameraPos.xy);
 
                 float a = n * 0.5 + (d * 0.1 - 1.4) * 0.45;
-                a = max(a, d * 0.01);
-                a = max(a, 0.2);          // 原版下限：近处也不会完全透明
-                a = min(a, 1.0);
+                a = saturate(max(a, d * 0.01));
 
                 fixed4 c = fixed4(0.472552717, 0.472552717, 0.472552717, a);
                 return c * i.color;

@@ -80,7 +80,11 @@ LOG_INSERT = """	private void UpdateLogScreen()
 				RectTransform ciLogRt = logText.rectTransform;
 				RectTransform ciContent = ciLogRt.parent as RectTransform;
 				RectTransform ciViewport = ((ciContent != null) ? ciContent.parent : null) as RectTransform;
-				float ciTextH = Mathf.Max(logText.preferredHeight + 6f, 16f);
+				// 不用 preferredHeight：TMP 在这一帧里可能还没重建完，取到 0 就会把文本高排成 16，
+				// 结果还是看不见。直接按字号 × 行数估，确定性足够。
+				int ciLines = (logs != null && logs.Count > 0) ? logs.Count : 1;
+				float ciLineH = logText.fontSize * 1.25f;
+				float ciTextH = Mathf.Max(ciLineH * ciLines + 6f, 16f);
 				float ciViewH = (ciViewport != null) ? ciViewport.rect.height : 0f;
 				ciLogRt.anchorMin = new Vector2(0f, 1f);
 				ciLogRt.anchorMax = new Vector2(1f, 1f);
@@ -121,10 +125,17 @@ LOG_INSERT = """	private void UpdateLogScreen()
 				ciGlyphs = ciTexts[0].font.characterTable != null ? ciTexts[0].font.characterTable.Count : -1;
 			}
 			int ciLen = logText != null && logText.text != null ? logText.text.Length : -1;
+			RectTransform ciLrt = (logText != null) ? logText.rectTransform : null;
+			RectTransform ciCrt = (ciLrt != null) ? ciLrt.parent as RectTransform : null;
+			string ciGeo = (ciLrt != null)
+				? (" log=f" + ciLrt.rect.width.ToString("0") + "x" + ciLrt.rect.height.ToString("0")
+					+ " con=" + ((ciCrt != null) ? (ciCrt.rect.width.ToString("0") + "x" + ciCrt.rect.height.ToString("0")) : "-")
+					+ " pos=" + ciLrt.anchoredPosition.ToString("0"))
+				: " log=-";
 			global::CiDiag.NoteConsole("texts=" + ciTexts.Length + " len=" + ciLen
 				+ " logs=" + (logs != null ? logs.Count : -1)
 				+ " font=" + ciFont + " atlas=" + ciAtlas + " glyphs=" + ciGlyphs
-				+ " act=" + (active ? 1 : 0) + " echo=" + (echo ? 1 : 0));
+				+ " act=" + (active ? 1 : 0) + " echo=" + (echo ? 1 : 0) + ciGeo);
 		}
 		catch (System.Exception)
 		{
