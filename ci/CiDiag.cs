@@ -159,6 +159,7 @@ public class CiDiag : MonoBehaviour
     private static float panelNext;
     private static float panelUntil;   // >0 表示到点自动关；<=0 表示常开（cu panel on）
     private static GUIStyle panelStyle;
+    private static Font uiFont;
 
     public static bool PanelOn { get { return panelOn; } }
 
@@ -219,15 +220,22 @@ public class CiDiag : MonoBehaviour
     {
         try
         {
-            if (panelStyle == null)
+            // 老版（r91 那版）就是这么画的：IMGUI 默认字体在 IL2CPP 包里字形表是坏的，
+            // 先显式取引擎自带 LegacyRuntime.ttf，取不到再退回默认。
+            try
             {
-                panelStyle = new GUIStyle(GUI.skin.label);
-                panelStyle.fontSize = Mathf.Max(11, Mathf.RoundToInt(Screen.height * 0.0138f));
-                panelStyle.wordWrap = false;
-                panelStyle.clipping = TextClipping.Clip;
+                if (uiFont == null)
+                {
+                    uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                    if (uiFont == null) uiFont = Resources.GetBuiltinResource<Font>("Arial.ttf");
+                }
+                if (uiFont != null && GUI.skin.font != uiFont) GUI.skin.font = uiFont;
             }
-            float fs = panelStyle.fontSize;
-            float lh = fs + 4f;
+            catch { }
+
+            int fs = Mathf.Max(10, Mathf.RoundToInt(Screen.height / 92f));
+            GUI.skin.label.fontSize = fs;
+            GUI.skin.label.wordWrap = true;     // 长行自动折行，不切字也不穿框（老版就是这个行为）
 
             // 常驻 DIAG 开关：点一下开、再点一下关
             float bw = Mathf.Max(96f, Screen.height * 0.085f);
@@ -237,10 +245,12 @@ public class CiDiag : MonoBehaviour
             GUI.color = panelOn ? new Color(0.10f, 0.55f, 0.36f, 0.92f) : new Color(0f, 0f, 0f, 0.55f);
             GUI.DrawTexture(new Rect(btnPos.x, btnPos.y, bw, bh), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            GUIStyle bs = new GUIStyle(panelStyle);
+            GUIStyle bs = new GUIStyle(GUI.skin.label);
+            bs.wordWrap = false;
             bs.alignment = TextAnchor.MiddleCenter;
             bs.fontSize = Mathf.RoundToInt(bh * 0.52f);
             GUI.Label(new Rect(btnPos.x, btnPos.y, bw, bh), "DIAG", bs);
+            GUI.skin.label.fontSize = fs;
 
             if (!panelOn) return;
 
@@ -249,60 +259,27 @@ public class CiDiag : MonoBehaviour
                 panelNext = Time.unscaledTime + 1f;
                 panelLines = PanelLines();
             }
-            int n = (panelLines == null) ? 0 : panelLines.Length;
-            if (n == 0) return;
+            if (panelLines == null || panelLines.Length == 0) return;
 
-            // 老版面：贴左上角、小字号逐行。宽度按"最长那行真正量出来"，最多占 64% 屏宽，
-            // 超宽的行按实测宽度截断加省略号 —— 之前定死 52% 宽又不量字，长行（异常、shader 名）
-            // 直接被切掉半截，看着就散。
-            float padX = 8f, padY = 5f;
-            float maxW = Screen.width * 0.64f;
-            float needW = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float mw = panelStyle.CalcSize(new GUIContent(panelLines[i])).x;
-                if (mw > needW) needW = mw;
-            }
-            float w = Mathf.Clamp(needW + padX * 2f + 4f, Screen.width * 0.30f, maxW);
-            float innerW = w - padX * 2f;
+            // 几何完全照老版：左上角 8,8 起、宽 62% 屏宽、高 = 行高×行数×1.6 + 14，最高 56% 屏高，
+            // 再用 BeginGroup 把超出的内容裁进框里。
+            int lineH = fs + 3;
+            int w = Mathf.RoundToInt(Screen.width * 0.62f);
+            int h = Mathf.RoundToInt(lineH * panelLines.Length * 1.6f) + 14;
+            int hardMax = Mathf.RoundToInt(Screen.height * 0.56f);
+            if (h > hardMax) h = hardMax;
 
-            float top = 6f;
-            float h = lh * n + padY * 2f;
-            if (top + h > Screen.height - 6f) h = Screen.height - 6f - top;
-
-            GUI.color = new Color(0f, 0f, 0f, 0.72f);
-            GUI.DrawTexture(new Rect(4f, top, w, h), Texture2D.whiteTexture);
+            GUI.color = new Color(0f, 0f, 0f, 0.66f);
+            GUI.DrawTexture(new Rect(8, 8, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            float y = top + padY;
-            for (int i = 0; i < n; i++)
-            {
-                if (y + lh > top + h + 1f) break;
-                GUI.Label(new Rect(4f + padX, y, innerW, lh), FitLine(panelLines[i], innerW), panelStyle);
-                y += lh;
-            }
+            GUI.BeginGroup(new Rect(8, 8, w, h));
+            GUILayout.BeginArea(new Rect(6, 4, w - 12, h - 8));
+            for (int i = 0; i < panelLines.Length; i++) GUILayout.Label(panelLines[i]);
+            GUILayout.EndArea();
+            GUI.EndGroup();
         }
         catch { }
-    }
-
-    /// <summary>把一行按实测像素宽度截断（超宽加省略号），保证不出现半个字被切掉。</summary>
-    private string FitLine(string s, float maxW)
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            if (panelStyle.CalcSize(new GUIContent(s)).x <= maxW) return s;
-            int lo = 0, hi = s.Length;
-            while (lo < hi)
-            {
-                int mid = (lo + hi + 1) / 2;
-                string cut = s.Substring(0, mid) + "\u2026";
-                if (panelStyle.CalcSize(new GUIContent(cut)).x <= maxW) lo = mid; else hi = mid - 1;
-            }
-            if (lo <= 0) return "\u2026";
-            return s.Substring(0, lo) + "\u2026";
-        }
-        catch { return s; }
     }
 
     /// <summary>左上角 DIAG 按钮的点击判定（不依赖 EventSystem，直接读触点）。</summary>
