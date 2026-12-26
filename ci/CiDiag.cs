@@ -224,11 +224,12 @@ public class CiDiag : MonoBehaviour
                 panelStyle = new GUIStyle(GUI.skin.label);
                 panelStyle.fontSize = Mathf.Max(11, Mathf.RoundToInt(Screen.height * 0.0138f));
                 panelStyle.wordWrap = false;
+                panelStyle.clipping = TextClipping.Clip;
             }
             float fs = panelStyle.fontSize;
             float lh = fs + 4f;
 
-            // 常驻 DIAG 开关：点一下开、再点一下关（放右上角，别压住老图的左上半屏版面）
+            // 常驻 DIAG 开关：点一下开、再点一下关
             float bw = Mathf.Max(96f, Screen.height * 0.085f);
             float bh = Mathf.Max(40f, Screen.height * 0.042f);
             btnPos = new Vector2(Screen.width - bw - 8f, 8f);
@@ -249,23 +250,59 @@ public class CiDiag : MonoBehaviour
                 panelLines = PanelLines();
             }
             int n = (panelLines == null) ? 0 : panelLines.Length;
-            // 老版面：贴着左上角、宽度约半屏、行高 = 字号 + 4，一屏放得下 18 行
-            float w = Mathf.Min(Screen.width * 0.52f, 1400f);
+            if (n == 0) return;
+
+            // 老版面：贴左上角、小字号逐行。宽度按"最长那行真正量出来"，最多占 64% 屏宽，
+            // 超宽的行按实测宽度截断加省略号 —— 之前定死 52% 宽又不量字，长行（异常、shader 名）
+            // 直接被切掉半截，看着就散。
+            float padX = 8f, padY = 5f;
+            float maxW = Screen.width * 0.64f;
+            float needW = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float mw = panelStyle.CalcSize(new GUIContent(panelLines[i])).x;
+                if (mw > needW) needW = mw;
+            }
+            float w = Mathf.Clamp(needW + padX * 2f + 4f, Screen.width * 0.30f, maxW);
+            float innerW = w - padX * 2f;
+
             float top = 6f;
-            float h = lh * n + 12f;
-            if (top + h > Screen.height - 8f) h = Screen.height - 8f - top;
-            GUI.color = new Color(0f, 0f, 0f, 0.62f);
-            GUI.DrawTexture(new Rect(6f, top, w, h), Texture2D.whiteTexture);
+            float h = lh * n + padY * 2f;
+            if (top + h > Screen.height - 6f) h = Screen.height - 6f - top;
+
+            GUI.color = new Color(0f, 0f, 0f, 0.72f);
+            GUI.DrawTexture(new Rect(4f, top, w, h), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            float y = top + 4f;
+
+            float y = top + padY;
             for (int i = 0; i < n; i++)
             {
                 if (y + lh > top + h + 1f) break;
-                GUI.Label(new Rect(12f, y, w - 18f, lh), panelLines[i], panelStyle);
+                GUI.Label(new Rect(4f + padX, y, innerW, lh), FitLine(panelLines[i], innerW), panelStyle);
                 y += lh;
             }
         }
         catch { }
+    }
+
+    /// <summary>把一行按实测像素宽度截断（超宽加省略号），保证不出现半个字被切掉。</summary>
+    private string FitLine(string s, float maxW)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            if (panelStyle.CalcSize(new GUIContent(s)).x <= maxW) return s;
+            int lo = 0, hi = s.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                string cut = s.Substring(0, mid) + "\u2026";
+                if (panelStyle.CalcSize(new GUIContent(cut)).x <= maxW) lo = mid; else hi = mid - 1;
+            }
+            if (lo <= 0) return "\u2026";
+            return s.Substring(0, lo) + "\u2026";
+        }
+        catch { return s; }
     }
 
     /// <summary>左上角 DIAG 按钮的点击判定（不依赖 EventSystem，直接读触点）。</summary>
@@ -343,8 +380,11 @@ public class CiDiag : MonoBehaviour
             int shown = 0;
             foreach (KeyValuePair<string, int> kv in counts)
             {
-                if (shown >= 5) break;
-                sb.Append(" [").Append(kv.Key).Append(" x").Append(kv.Value).Append(']');
+                if (shown >= 3) break;
+                string nm2 = kv.Key;
+                const string pfx = "Shader Graphs/";
+                if (nm2.StartsWith(pfx, System.StringComparison.Ordinal)) nm2 = nm2.Substring(pfx.Length);
+                sb.Append(" [").Append(nm2).Append('x').Append(kv.Value).Append(']');
                 shown++;
             }
             return sb.ToString();
