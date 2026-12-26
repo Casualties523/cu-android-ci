@@ -951,17 +951,35 @@ SH_LIT = r'''Shader "%(NAME)s"
 
 SH_LIMB = r'''Shader "%(NAME)s"
 {
-    // 复刻 1.0.2 安卓包 Shader Graphs/Limb（角色/商人肉体、肢体）。
-    // 与 HumanShader 不同：Limb 真的采 _MainTex 的 RGB 当美术图，再叠 _OverlayTex（血/脏），
-    // 颜色最后乘 Light2D 光照图。原版还有 _Wetness 让 uv 沿 v 轴抖（泡水时的"湿"），此处保留为轻量抖动。
+    // 复刻 1.0.2 安卓包 Shader Graphs/Limb。原版是"美术图 + 一整套随运行状态变化的叠加层"：
+    //   _Wetness 湿身（uv 沿 v 推 0.4 + 提亮）、_BloodOverlay 血迹（按 uv.y 高度渐显）、
+    //   _Dirtyness/_SnowAmount 脏污与积雪（用材质里的遮罩贴图 lerp）、
+    //   _SkinDamage 皮肤破裂（噪声阈值以上换成 _BloodLight/_BloodDark 肉色）、
+    //   _InfectionPercent 感染、_Pain 疼痛（时间滚动的噪点往红里推）、_MuscleDamage 肌肉损伤。
+    // 之前只做了"美术图 + 受光"，所以刚开局看着正常，玩久了受伤/脏了/湿了就对不上。
     Properties
     {
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
         _OverlayTex ("Overlay Texture", 2D) = "white" {}
-        _OverlayVis ("Overlay Visibility", Range(0,1)) = 0
-        _Wetness ("Wetness", Range(0,1)) = 0
+        _OverlayVis ("Overlay Visibility", Float) = 0
+        _Wetness ("Wetness", Float) = 0
+        _Dirtyness ("Dirtyness", Float) = 0
+        _BloodOverlay ("Blood Overlay", Float) = 0
+        _SnowAmount ("Snow Amount", Float) = 0
+        _SkinDamage ("Skin Damage", Float) = 0
+        _MuscleDamage ("Muscle Damage", Float) = 0
+        _InfectionPercent ("Infection Percent", Float) = 0
+        _Pain ("Pain", Float) = 0
+        _RandomSeed ("Random Seed", Float) = 0
+        _BloodDark ("Blood Dark", Color) = (0.7255,0.4449,0.0706,1)
+        _BloodLight ("Blood Light", Color) = (1,0.8578,0,1)
         _Color ("Tint", Color) = (1,1,1,1)
         _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+        _SampleTexture2D_e790f639f30e4348add2107bda1c0181_Texture_1_Texture2D ("Wet Mask", 2D) = "black" {}
+        _SampleTexture2D_722a3646334c45d58299ef3dd9fd21be_Texture_1_Texture2D ("Blood Tex", 2D) = "black" {}
+        _SampleTexture2D_7c98fa358cda470586a331202c5ca577_Texture_1_Texture2D ("Pain Tex", 2D) = "black" {}
+        _SampleTexture2D_b18c07c6f1ad40fbb83aa524debfc19c_Texture_1_Texture2D ("Dirt Mask", 2D) = "gray" {}
+        _SampleTexture2D_2b1c14afc7804182bca65b5e1d40c654_Texture_1_Texture2D ("Wet Shine", 2D) = "black" {}
     }
     SubShader
     {
@@ -983,11 +1001,25 @@ SH_LIMB = r'''Shader "%(NAME)s"
             struct v2f { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; float4 screenPos : TEXCOORD1; };
 
             sampler2D _MainTex;
-            float4 _MainTex_TexelSize;
             sampler2D _OverlayTex;
             float _OverlayVis;
             float _Wetness;
+            float _Dirtyness;
+            float _BloodOverlay;
+            float _SnowAmount;
+            float _SkinDamage;
+            float _MuscleDamage;
+            float _InfectionPercent;
+            float _Pain;
+            float _RandomSeed;
+            float4 _BloodDark;
+            float4 _BloodLight;
             fixed4 _Color, _RendererColor;
+            sampler2D _SampleTexture2D_e790f639f30e4348add2107bda1c0181_Texture_1_Texture2D;
+            sampler2D _SampleTexture2D_722a3646334c45d58299ef3dd9fd21be_Texture_1_Texture2D;
+            sampler2D _SampleTexture2D_7c98fa358cda470586a331202c5ca577_Texture_1_Texture2D;
+            sampler2D _SampleTexture2D_b18c07c6f1ad40fbb83aa524debfc19c_Texture_1_Texture2D;
+            sampler2D _SampleTexture2D_2b1c14afc7804182bca65b5e1d40c654_Texture_1_Texture2D;
 
             float  _UseSceneLighting;
             float  _HDREmulationScale;
@@ -1003,6 +1035,25 @@ SH_LIMB = r'''Shader "%(NAME)s"
 #ifdef USE_SHAPE_LIGHT_TYPE_3
             sampler2D _ShapeLightTexture3; float2 _ShapeLightBlendFactors3; float4 _ShapeLightMaskFilter3; float4 _ShapeLightInvertedFilter3;
 #endif
+
+            float Hash21 (float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float ValueNoise (float2 p)
+            {
+                float2 ip = floor(p);
+                float2 fp = frac(p);
+                float2 u = fp * fp * (3.0 - 2.0 * fp);
+                float a = Hash21(ip);
+                float b = Hash21(ip + float2(1, 0));
+                float c = Hash21(ip + float2(0, 1));
+                float d = Hash21(ip + float2(1, 1));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
 
             v2f vert (appdata_t v)
             {
@@ -1027,18 +1078,48 @@ SH_LIMB = r'''Shader "%(NAME)s"
             {
                 float2 suv = i.screenPos.xy / max(i.screenPos.w, 1e-5);
 
-                // 湿身：原版用一张噪点沿 v 轴推 uv（*0.4），这里直接用顶点 uv 做等价抖动
+                // 湿身：原版拿一张遮罩贴图的 x 推 uv 的 v 轴（*0.4）
                 float2 uv = i.uv;
-                float wet = _Wetness * tex2D(_MainTex, uv).a;
-                uv.y += _MainTex_TexelSize.w * wet * 0.4;
+                float wetMask = tex2D(_SampleTexture2D_e790f639f30e4348add2107bda1c0181_Texture_1_Texture2D, uv).x;
+                uv.y += wetMask * _Wetness * 0.4;
 
                 float4 art = tex2D(_MainTex, uv);
                 float3 alb = art.rgb;
-                // 血迹/脏污叠加层（原版 _OverlayVis 控制显隐）
-                alb = lerp(alb, tex2D(_OverlayTex, uv).rgb, saturate(_OverlayVis));
-                alb *= i.color.rgb;
+                alb = lerp(alb, tex2D(_OverlayTex, i.uv).rgb, saturate(_OverlayVis));
                 float a = art.a * i.color.a;
                 if (a <= 0.0001) discard;
+
+                // 皮肤破裂：噪声阈值以上的像素换成肉色（_BloodLight → _BloodDark）
+                float sn = saturate(ValueNoise(i.uv * 22.0 + _RandomSeed) * 1.4);
+                if (sn >= 1.0 - _SkinDamage * 0.005)
+                {
+                    float t = saturate((sn * (_SkinDamage * 0.5 + 50.0) * 0.01 - 0.34) * 1.7857);
+                    t = t * t * (3.0 - 2.0 * t);
+                    alb = lerp(_BloodLight.rgb, _BloodDark.rgb, t);
+                }
+
+                // 血迹：按 uv.y 从上往下渐显（_BloodOverlay 越大覆盖越高）
+                float4 bt = tex2D(_SampleTexture2D_722a3646334c45d58299ef3dd9fd21be_Texture_1_Texture2D, i.uv);
+                float bf = saturate((i.uv.y - (1.0 - _BloodOverlay)) * 6.6667);
+                bf = bf * bf * (3.0 - 2.0 * bf);
+                alb = lerp(alb, bt.rgb, bt.a * bf);
+
+                // 湿身提亮
+                float ws = tex2D(_SampleTexture2D_2b1c14afc7804182bca65b5e1d40c654_Texture_1_Texture2D, i.uv).x * _Wetness;
+                alb = alb * (1.0 - _Wetness * 0.5) + ws * 0.2;
+
+                // 脏污/积雪：用材质里的遮罩贴图 lerp 到"压暗" / "提亮"的目标色
+                float dm = saturate(tex2D(_SampleTexture2D_b18c07c6f1ad40fbb83aa524debfc19c_Texture_1_Texture2D, i.uv).x);
+                dm = dm * dm * (3.0 - 2.0 * dm);
+                float3 dirtyTarget = 1.0 - _Dirtyness * float3(0.856, 0.923, 0.953) + _SnowAmount * 0.5;
+                alb = lerp(alb, dirtyTarget * 0.5 + alb * 0.5, dm * saturate(_Dirtyness + _SnowAmount));
+
+                // 疼痛：时间滚动的噪点把颜色往红里推
+                float2 puv = i.uv + _Time.xx * 5.0;
+                float3 pn = tex2D(_SampleTexture2D_7c98fa358cda470586a331202c5ca577_Texture_1_Texture2D, puv).rgb * saturate(_Pain);
+                alb = alb + pn * (float3(1, 0, 0) - alb);
+
+                alb *= i.color.rgb;
 
                 float3 addv = 0, mulv = 0;
 #ifdef USE_SHAPE_LIGHT_TYPE_0
@@ -1061,6 +1142,128 @@ SH_LIMB = r'''Shader "%(NAME)s"
                 float3 col = alb + lit * _UseSceneLighting;
 
                 return fixed4(max(col, 0.0), a);
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
+SH_WALLHOLE = r'''Shader "%(NAME)s"
+{
+    // 复刻 1.0.2 安卓包 Shader Graphs/WallHole（洞壁上的"洞/窗"）。
+    // 原版完全不采光图（UnityPerMaterial 只有 _MainTex/_RainTex/_Ground/_TopColor/_GroundColor/_RainIntensity），
+    // 而是用屏幕坐标画一条 地面色→顶色 的竖向渐变，叠三层值噪声、_Ground 贴图、_RainTex 提亮，
+    // 最后按到中心的距离把中心提成白芯。_MainTex 的 A 只当洞口遮罩（0 就丢弃）。
+    // 之前这批名字被兜底成 SH_BLANK（返回透明），所以洞里什么都没有。
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _Ground ("Ground Texture", 2D) = "white" {}
+        _RainTex ("Rain Texture", 2D) = "white" {}
+        _TopColor ("Top Color", Color) = (0.3301,0.5943,0.3168,0)
+        _GroundColor ("Ground Color", Color) = (0.1132,0.0967,0.0967,0)
+        _RainIntensity ("Rain Intensity", Range(0,1)) = 0
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; float4 screenPos : TEXCOORD1; };
+
+            sampler2D _MainTex;
+            sampler2D _Ground;
+            sampler2D _RainTex;
+            float4 _TopColor;
+            float4 _GroundColor;
+            float _RainIntensity;
+            fixed4 _Color;
+            fixed4 _RendererColor;
+
+            float Hash21 (float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float ValueNoise (float2 p)
+            {
+                float2 ip = floor(p);
+                float2 fp = frac(p);
+                float2 u = fp * fp * (3.0 - 2.0 * fp);
+                float a = Hash21(ip);
+                float b = Hash21(ip + float2(1, 0));
+                float c = Hash21(ip + float2(0, 1));
+                float d = Hash21(ip + float2(1, 1));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color * _RendererColor;
+                o.screenPos = ComputeScreenPos(o.pos);
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float4 art = tex2D(_MainTex, i.uv);
+                if (art.a <= 0.0001) discard;
+
+                float2 suv = i.screenPos.xy / max(i.screenPos.w, 1e-5);
+
+                // 竖向渐变：x = 1-屏幕y，g = x*x，_GroundColor（下）→ _TopColor（上）
+                float g = 1.0 - suv.y;
+                g = g * g;
+                float3 grad = lerp(_GroundColor.rgb, _TopColor.rgb, g);
+
+                // 三层值噪声，频率 37.5/18.75/9.375，纵向随时间极慢滚动（原版 _Time*0.01）
+                float ty = suv.y + _Time.y * 0.01;
+                float n1 = ValueNoise(float2(suv.x * 37.5, ty * 37.5));
+                float n2 = ValueNoise(float2(suv.x * 18.75, ty * 18.75));
+                float n3 = ValueNoise(float2(suv.x * 9.375, ty * 9.375));
+                float n = n1 * 0.125 + n2 * 0.25 + n3 * 0.5;
+                n = n * 0.64 - 0.2176;
+                n = n * 1.25 + 0.2176;
+                float3 col = grad + n * g;
+
+                // _Ground 贴图：原版拿它的 A 通道当插值权重
+                float4 gtex = tex2D(_Ground, suv);
+                col = lerp(col, gtex.rgb, gtex.a);
+
+                // 雨：原版 col/(1-rain) 提亮
+                float rain = tex2D(_RainTex, suv * 4.0).a;
+                rain = clamp(rain, 0.000001, 0.999);
+                col = col + _RainIntensity * (col / (1.0 - rain) - col);
+
+                // 中心白芯：越靠洞中心越亮，边缘回到本色
+                float aspect = _ScreenParams.x / max(_ScreenParams.y, 1.0);
+                float2 pp = (suv * 2.0 - 1.0) * float2(aspect, 1.0) + float2(0.7, -0.5);
+                float d = sqrt(dot(pp, pp));
+                float s = saturate(d * 20.0);
+                s = s * s * (3.0 - 2.0 * s);
+                col = lerp(float3(1, 1, 1), col, s);
+
+                return fixed4(max(col, 0.0) * i.color.rgb, i.color.a);
             }
             ENDCG
         }
@@ -1456,9 +1659,13 @@ def pick_template(name):
     # 名字按实机对应：雾/雪/辐射背景/屏幕扭曲/洞口遮罩/观察者/悬停滤镜，
     # 以及全部全屏后处理。
     for kw in ("snowfall", "radbackground", "screenspacedistortion",
-               "wallhole", "observershader", "hovershader", "blueheartpulse"):
+               "observershader", "hovershader", "blueheartpulse"):
         if kw in n:
             return "blank", SH_BLANK
+    # 洞壁上的"洞"：原版是屏幕空间渐变+噪声+雨，完全不采光图，必须单独一套。
+    # （曾经归到 blank，返回全透明，所以天堂模式满墙看不见洞）
+    if "wallhole" in n:
+        return "wallhole", SH_WALLHOLE
     # 这四个是 Camera 上真正执行的全屏后处理 pass（见 CuScreenPass.cs）。
     # BonusPass 承担模糊：意识模糊、缺氧、双眼没了、泡水都汇到 _BlurIntensity。
     # Aberration 承担色散扭曲。ScreenPass / DamageScreen 仍先直通，等模糊这层上机稳定再开。
