@@ -124,6 +124,7 @@ public class CiDiag : MonoBehaviour
     private void Update()
     {
         HandlePanelGesture();
+        HandlePanelButton();
 
         // 进图落一次盘，方便事后查启动状态（屏幕上不显示）。
         if (!booted && Time.unscaledTime > 6f)
@@ -156,7 +157,6 @@ public class CiDiag : MonoBehaviour
     private static float holdSince = -1f;
     private static bool holdUsed;
     private static float panelNext;
-    private static string panelText = "";
     private static float panelUntil;   // >0 表示到点自动关；<=0 表示常开（cu panel on）
     private static GUIStyle panelStyle;
 
@@ -211,48 +211,103 @@ public class CiDiag : MonoBehaviour
         catch { }
     }
 
+    private static string[] panelLines = new string[0];
+    private static Vector2 btnPos = new Vector2(-1f, -1f);
+    private static Vector2 btnSize = new Vector2(0f, 0f);
+
     private void OnGUI()
     {
-        if (!panelOn) return;
         try
         {
-            if (Time.unscaledTime >= panelNext)
-            {
-                panelNext = Time.unscaledTime + 1f;
-                panelText = PanelBody();
-            }
             if (panelStyle == null)
             {
                 panelStyle = new GUIStyle(GUI.skin.label);
-                panelStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(Screen.height * 0.024f));
+                panelStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(Screen.height * 0.017f));
                 panelStyle.wordWrap = false;
             }
-            float w = Screen.width * 0.80f;
-            float h = Screen.height * 0.34f;
-            GUI.color = new Color(0f, 0f, 0f, 0.60f);
-            GUI.DrawTexture(new Rect(6f, 6f, w, h), Texture2D.whiteTexture);
+            float fs = panelStyle.fontSize;
+            float lh = fs + 4f;
+
+            // 左上角常驻 DIAG 开关：点一下开、再点一下关（面板关着也在，方便召唤）
+            float bw = Mathf.Max(110f, Screen.height * 0.10f);
+            float bh = Mathf.Max(48f, Screen.height * 0.048f);
+            btnPos = new Vector2(8f, 8f);
+            btnSize = new Vector2(bw, bh);
+            GUI.color = panelOn ? new Color(0.10f, 0.55f, 0.36f, 0.92f) : new Color(0f, 0f, 0f, 0.55f);
+            GUI.DrawTexture(new Rect(btnPos.x, btnPos.y, bw, bh), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            GUI.Label(new Rect(14f, 10f, w - 20f, h - 12f), panelText, panelStyle);
+            GUIStyle bs = new GUIStyle(panelStyle);
+            bs.alignment = TextAnchor.MiddleCenter;
+            bs.fontSize = Mathf.RoundToInt(bh * 0.52f);
+            GUI.Label(new Rect(btnPos.x, btnPos.y, bw, bh), "DIAG", bs);
+
+            if (!panelOn) return;
+
+            if (Time.unscaledTime >= panelNext)
+            {
+                panelNext = Time.unscaledTime + 1f;
+                panelLines = PanelLines();
+            }
+            int n = (panelLines == null) ? 0 : panelLines.Length;
+            float w = Mathf.Min(Screen.width * 0.92f, 2000f);
+            float top = btnPos.y + bh + 6f;
+            float h = lh * n + 12f;
+            if (top + h > Screen.height - 8f) h = Screen.height - 8f - top;
+            GUI.color = new Color(0f, 0f, 0f, 0.62f);
+            GUI.DrawTexture(new Rect(btnPos.x, top, w, h), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            float y = top + 6f;
+            for (int i = 0; i < n; i++)
+            {
+                if (y + lh > top + h + 1f) break;
+                GUI.Label(new Rect(btnPos.x + 8f, y, w - 16f, lh), panelLines[i], panelStyle);
+                y += lh;
+            }
         }
         catch { }
     }
 
-    private static string PanelBody()
+    /// <summary>左上角 DIAG 按钮的点击判定（不依赖 EventSystem，直接读触点）。</summary>
+    private static void HandlePanelButton()
     {
-        System.Text.StringBuilder sb = new System.Text.StringBuilder();
-        sb.Append("fps=").Append(Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.smoothDeltaTime)));
+        try
+        {
+            if (btnSize.x <= 0f) return;
+            int c = Input.touchCount;
+            float pad = Mathf.Max(6f, Screen.height * 0.012f);
+            for (int i = 0; i < c; i++)
+            {
+                Touch t = Input.GetTouch(i);
+                if (t.phase != TouchPhase.Began) continue;
+                float gx = t.position.x;
+                float gy = Screen.height - t.position.y;
+                if (gx + pad < btnPos.x || gx - pad > btnPos.x + btnSize.x) continue;
+                if (gy + pad < btnPos.y || gy - pad > btnPos.y + btnSize.y) continue;
+                SetPanel(!panelOn);   // 按钮开的常开，不自动关
+                return;
+            }
+        }
+        catch { }
+    }
+
+    private static string[] PanelLines()
+    {
+        List<string> outLines = new List<string>();
+        System.Text.StringBuilder head = new System.Text.StringBuilder();
+        head.Append("fps=").Append(Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.smoothDeltaTime)));
         float left = PanelAutoCloseIn;
-        if (left >= 0f) sb.Append("  [auto-close ").Append(Mathf.CeilToInt(left)).Append("s / 5-finger = close]").Append('\n');
-        else sb.Append("  [stays open - cu panel off to hide]").Append('\n');
+        if (left >= 0f) head.Append("  [auto-close ").Append(Mathf.CeilToInt(left)).Append("s]");
+        else head.Append("  [pinned]");
+        outLines.Add(head.ToString());
         try
         {
             string[] ls = Lines();
-            for (int i = 0; i < ls.Length; i++) sb.Append(ls[i]).Append('\n');
-            sb.Append(ShaderLine()).Append('\n');
-            sb.Append(FluidLine()).Append('\n');
+            for (int i = 0; i < ls.Length; i++) outLines.Add(ls[i]);
         }
         catch { }
-        return sb.ToString();
+        try { outLines.Add(ShaderLine()); } catch { }
+        try { outLines.Add(FluidLine()); } catch { }
+        return outLines.ToArray();
     }
 
     /// <summary>画面里实际在用的 shader 清单 + 失败判定，用来定位整屏洋红是哪个 shader 画的。</summary>
