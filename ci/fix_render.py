@@ -355,7 +355,7 @@ _LIQ_NOISE = r'''
             float ciNoise (float2 p)
             {
                 float2 i = floor(p);
-                float2 f = fract(p);
+                float2 f = frac(p);
                 float2 u = f * f * (3.0 - 2.0 * f);
                 uint xi = (uint)(int)i.x;
                 uint yi = (uint)(int)i.y;
@@ -416,7 +416,7 @@ _LIQ_SPARKLE = r'''
             float ciSparkle (float2 wp, float t)
             {
                 float2 ip = floor(wp);
-                float2 fp = fract(wp);
+                float2 fp = frac(wp);
                 float2 edge = min(fp, 1.0 - fp);
                 if (min(edge.x, edge.y) > 0.08) return 0.0;
                 uint xi = (uint)(int)ip.x;
@@ -990,7 +990,7 @@ SH_LIT = r'''Shader "%(NAME)s"
                 return o;
             }
 
-            // 原版逐字：fract(sin(dot(uv + t, (12.9898, 78.233))) * 43758.5469)
+            // 原版逐字：frac(sin(dot(uv + t, (12.9898, 78.233))) * 43758.5469)
             float hashNoise (float2 uv, float t)
             {
                 float2 p = uv + t;
