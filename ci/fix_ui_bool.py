@@ -66,18 +66,39 @@ NEW = """				else if (setting is SettingBool)
 
 HELPER_ANCHOR = """	private IEnumerator WaitForKeyPress(SettingKeybind keybind, TextMeshProUGUI txt)"""
 
-HELPER = """	// %s 勾选框：命中区放大到整行 + 自己同步勾的显隐 + Apply 异常不打断
+HELPER = """	// %s 勾选框：命中区放大到整行 + 自己画一个"开/关"标记 + Apply 异常不打断
+	// 原包里的 Checkmark 和 LogView 背景用的是同一张 sprite（guid 1aecc4b7…），
+	// 开也是那块暗方块、关也是那块暗方块，肉眼根本分不出状态 —— 所以不再指望它，
+	// 由我们在 Toggle 里挂一个纯色小方块（Image 不挂 sprite 就是实心色块）。
+	private const string CiCheckName = "CiCheck";
+
 	private static void CiSyncBool(Toggle t, bool on)
 	{
-		if (t == null || t.graphic == null)
+		if (t == null)
 		{
 			return;
 		}
-		t.graphic.enabled = true;
-		CanvasRenderer cr = t.graphic.canvasRenderer;
-		if (cr != null)
+		Transform ciMark = t.transform.Find(CiCheckName);
+		if (ciMark == null)
 		{
-			cr.SetAlpha(on ? 1f : 0f);
+			GameObject ciGo = new GameObject(CiCheckName, typeof(RectTransform), typeof(Image));
+			ciGo.transform.SetParent(t.transform, false);
+			RectTransform rt = ciGo.GetComponent<RectTransform>();
+			rt.anchorMin = new Vector2(0.5f, 0.5f);
+			rt.anchorMax = new Vector2(0.5f, 0.5f);
+			rt.pivot = new Vector2(0.5f, 0.5f);
+			rt.sizeDelta = new Vector2(18f, 18f);
+			rt.anchoredPosition = Vector2.zero;
+			Image ciImg = ciGo.GetComponent<Image>();
+			ciImg.sprite = null;
+			ciImg.color = new Color(0.25f, 0.95f, 0.55f, 1f);
+			ciImg.raycastTarget = false;
+			ciMark = ciGo.transform;
+		}
+		ciMark.gameObject.SetActive(on);
+		if (t.graphic != null && t.graphic.enabled)
+		{
+			t.graphic.enabled = false;
 		}
 	}
 
