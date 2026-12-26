@@ -18,14 +18,15 @@ public class CiDiag : MonoBehaviour
     private static readonly List<Entry> entries = new List<Entry>();
     private static int errCount;
     private static int warnCount;
-    // 诊断面板：不再用任何多指手势呼出。
-    // 多指手势在实机上只进不出（开了关不掉、还得凑够手指数量），排障本身又离不开它，
-    // 所以改成"零操作"：进图自动亮一次，之后只在值得看的事件（moodle 没加上、控制台打开、
-    // 第一次挖方块）自动亮 8 秒，同时把这些行落盘到 persistentDataPath/cu-probe.log，
-    // 拿不到截图就把文件发回来。翻页仍是点状态行，单点不受影响。
+    // 诊断面板的呼出方式：4 指（含 5 指）按住 0.12 秒即弹出，松手后 10 秒自动关闭，
+    // 想再看就再按一次 —— 没有"开/关"状态，所以不会卡在开着的状态。
+    // 另外进图和几个关键事件（moodle 要加图标、打开指令栏、第一次挖方块）会自动弹一次，
+    // 同时把这些行落盘到 persistentDataPath/cu-probe.log，拿不到截图就把文件发回来。
+    // 翻页仍是点状态行，单点不受影响。
     private bool show = false;
     private float tapTime = -1f;
     private float showUntil = -1f;
+    private float fourHold;
     private static int probeTicks;
     private static float probeNext;
 
@@ -132,8 +133,33 @@ public class CiDiag : MonoBehaviour
 
     private void Update()
     {
-        // 到点自动收起；再次触发（NoteAuto）会自动延长。
+        // 到点自动收起；任何一次触发（手势 / NoteAuto）都只是把 10 秒倒计时续上，
+        // 不是开关式切换，所以不会再出现"打开了关不掉"。
         if (show && Time.unscaledTime >= showUntil) show = false;
+
+        // 4 指及以上按住即弹（5 指同理），松手后 10 秒自动关；按住不放就一直续期。
+        try
+        {
+            if (Input.touchCount >= 4)
+            {
+                fourHold += Time.unscaledDeltaTime;
+                if (fourHold > 0.12f)
+                {
+                    showUntil = Time.unscaledTime + 10f;
+                    if (!show)
+                    {
+                        show = true;
+                        CiDiag.RefreshUiSnapshot();
+                        Dump("gesture" + Input.touchCount);
+                    }
+                }
+            }
+            else
+            {
+                fourHold = 0f;
+            }
+        }
+        catch { }
 
         // 进图后自动亮一次，让人不用做任何动作也能看到基础状态。
         if (!booted && Time.unscaledTime > 6f)
