@@ -536,6 +536,32 @@ public class CiDiag : MonoBehaviour
     }
 
 
+    /// <summary>层号 / 世界尺寸 / 天空材质用的是哪个 shader —— 第 10 层那种整屏异常靠这行定性。</summary>
+    private static string BiomeLine()
+    {
+        try
+        {
+            WorldGeneration w = WorldGeneration.world;
+            if (w == null) return "biome -";
+            string sky = "sky ?";
+            try
+            {
+                if (w.skyMaterial != null && w.skyMaterial.shader != null)
+                {
+                    sky = "sky " + w.skyMaterial.shader.name;
+                    if (sky.Length > 42) sky = sky.Substring(0, 42);
+                }
+            }
+            catch { }
+            return "biome depth=" + w.biomeDepth + " ovr=" + w.biomeOverride
+                 + " world=" + w.width + "x" + w.height
+                 + " fog=" + (w.fogSprite != null ? w.fogSprite.color.a.ToString("0.00") : "-")
+                 + " " + sky;
+        }
+        catch (System.Exception e) { return "biome err " + e.GetType().Name; }
+    }
+
+
     private static string PlayerLine()
     {
         try
@@ -830,6 +856,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add("ui " + UiReport); } catch { }
         try { lines.Add(GenLine()); } catch { }
         try { lines.Add("menu " + CuMainMenu.Report); } catch { }
+        try { lines.Add(BiomeLine()); } catch { }
         int s0 = System.Math.Max(0, entries.Count - 3);
         for (int i2 = s0; i2 < entries.Count; i2++)
         {
