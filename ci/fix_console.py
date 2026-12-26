@@ -3,21 +3,29 @@
 """
 fix_console.py —— 指令栏（Console.prefab）可见性补丁。
 
-实机反馈"指令栏不显示日志和那些"、"指令的显示也没显示出来文字"。
-控制台是 Resources/special/Console.prefab，日志区结构是
-LogView(ScrollRect) > Viewport(RectMask2D) > Content > Log(TMP)，
-里面 4 个 TMP 组件全部指向导出的 ConsoleFont（静态图集 + 源字体悬空）。
+实机反馈先后三条：
+  a) "指令栏不显示日志"
+  b) "指令的显示也没显示出来文字"
+  c) "滑动时它一下又出现一下又被那个给覆盖了"  <- 文字画得出来，是几何不对
+
+(c) 把问题钉死了：Console.prefab 里日志区是
+LogView(ScrollRect) > Viewport(RectMask2D) > Content > Log(TMP)，实测字段：
+  Content  sizeDelta.y = 3377.3   anchoredPos.y = 3377.3   pivot (0,1)
+  Log      anchorMin.y = anchorMax.y = 0（贴 Content 底边）  sizeDelta (-3.43, 268)
+即：Content 比视口高 3377 且被整体抬到视口上方，Log 又只贴在它底边、高 268。
+静止时整块文本落在遮罩带之外，只有拖动把 Content 扫下来时才露出一截 —— 就是
+"一滑就闪一下、再滑又被盖住"。跟字体、跟日志内容都没关系。
 
 补三处，都不改命令逻辑：
   1) 开屏横幅：Start 末尾往日志写一行 "console ready + 平台 + 分辨率 + echo/errlog"。
-     没跑过命令时日志区本来就是空的，这行既是可用性（知道控制台起来了），
-     也是判据（这行都看不见就说明是画字/裁剪的问题）。
-  2) 每次重写日志后把 ScrollRect 钉到最新一行：Content 在预制体里存着 3377 的旧位置。
-  3) 字体换成运行时动态 unifont（CuFontFix.Dynamic）：不再依赖那张悬空的 ConsoleFont 图集。
-三处都带 [CI-Console] 标记，可重复执行。
+  2) 每次重写日志后按文本实际高度重排整条链（Log 顶对齐、Content = 文本高），
+     再钉到最新一行；不是开关式改动，重复执行安全。
+  3) 现场探针：texts/len/logs/font/atlas/glyphs/act/echo，分辨"没内容"和"画不出来"。
+三处都带 [CI-Console] 标记。
 """
 import io
 import os
+import re
 import sys
 
 MARK = "[CI-Console]"
@@ -62,13 +70,37 @@ LOG_ANCHOR = """	private void UpdateLogScreen()
 LOG_INSERT = """	private void UpdateLogScreen()
 	{
 		logText.text = string.Join("\\n", logs);
-		// @MARK@ 预制体里 Content 存着 3377 的旧位置，重写日志后要自己钉回最新一行
+		// @MARK@ 日志区几何：预制体 Content 高 3377 且被抬到视口上方，Log 贴底只高 268，
+		// 静止时文本全在遮罩带外面（滑动才闪一截）。按文本实际高度从顶部重排整条链。
 		try
 		{
+			if (logText != null && logText.rectTransform != null)
+			{
+				logText.ForceMeshUpdate();
+				RectTransform ciLogRt = logText.rectTransform;
+				RectTransform ciContent = ciLogRt.parent as RectTransform;
+				RectTransform ciViewport = ((ciContent != null) ? ciContent.parent : null) as RectTransform;
+				float ciTextH = Mathf.Max(logText.preferredHeight + 6f, 16f);
+				float ciViewH = (ciViewport != null) ? ciViewport.rect.height : 0f;
+				ciLogRt.anchorMin = new Vector2(0f, 1f);
+				ciLogRt.anchorMax = new Vector2(1f, 1f);
+				ciLogRt.pivot = new Vector2(0.5f, 1f);
+				ciLogRt.sizeDelta = new Vector2(0f, ciTextH);
+				ciLogRt.anchoredPosition = Vector2.zero;
+				if (ciContent != null)
+				{
+					ciContent.anchorMin = new Vector2(0f, 1f);
+					ciContent.anchorMax = new Vector2(1f, 1f);
+					ciContent.pivot = new Vector2(0.5f, 1f);
+					ciContent.sizeDelta = new Vector2(0f, Mathf.Max(ciTextH, ciViewH));
+					ciContent.anchoredPosition = Vector2.zero;
+				}
+			}
 			ScrollRect ciSr = logRect != null ? logRect.GetComponent<ScrollRect>() : null;
 			if (ciSr != null)
 			{
 				ciSr.StopMovement();
+				Canvas.ForceUpdateCanvases();
 				ciSr.verticalNormalizedPosition = 0f;
 			}
 		}
@@ -100,6 +132,9 @@ LOG_INSERT = """	private void UpdateLogScreen()
 	}
 """.replace("@MARK@", MARK)
 
+OLD_BLOCK = re.compile(
+    r"\tprivate void UpdateLogScreen\(\)\n\t\{.*?\n\t\}\n(?=\n|\tprivate|\tpublic|\tinternal|\Z)", re.S)
+
 
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"
@@ -118,7 +153,13 @@ def main():
             n += 1
         else:
             print("[fix_console] ANCHOR-MISS Start()")
-    if MARK + " 预制体里 Content" not in s:
+    # 若上一版（只钉位置）的补丁已在，整段退回原版 UpdateLogScreen，再落新版
+    if MARK + " 预制体里 Content" in s:
+        m = OLD_BLOCK.search(s)
+        if m and MARK in m.group(0):
+            s = s[:m.start()] + LOG_ANCHOR + s[m.end():]
+            print("[fix_console] rolled back previous UpdateLogScreen patch")
+    if MARK + " 日志区几何" not in s:
         if LOG_ANCHOR in s:
             s = s.replace(LOG_ANCHOR, LOG_INSERT, 1)
             n += 1
