@@ -28,6 +28,8 @@ import re
 import sys
 
 MARK = "[CI-Moodle]"
+NAMES = '\t\tstring[] ciMoodleNames = new string[] {\n"amputation",\n"arrythmia",\n"asleep",\n"autopump",\n"badsleep",\n"barotrauma",\n"bentprosthesis",\n"bleeding",\n"bradycardia",\n"braindamage",\n"brokenbone",\n"brokenneck",\n"brokenribs",\n"cantbreathe",\n"cardiacarrest",\n"cargo",\n"caveticks",\n"clawdamage",\n"cold",\n"concussion",\n"confused",\n"death",\n"depression",\n"dirty",\n"dislocatedjaw",\n"dislocatedspine",\n"dislocation",\n"drugoverdose",\n"encumbered",\n"energized",\n"exertion",\n"fightorflight",\n"focused",\n"gloomy",\n"happy",\n"hearingloss",\n"heavybleeding",\n"hemothorax",\n"highimmunity",\n"hollow",\n"horrified",\n"hot",\n"hunger",\n"hypertension",\n"hypotension",\n"hypoventilation",\n"impairedspeech",\n"impendingdoom",\n"infected",\n"internalBleed",\n"irradiated",\n"keratinbooster",\n"lastleg",\n"loosescrews",\n"lowimmunity",\n"maxbleeding",\n"miserable",\n"overdose",\n"overhydrated",\n"overweight",\n"oxygen",\n"pain",\n"palpitations",\n"prosthetic",\n"pulmonaryembolism",\n"rippedeye",\n"rippedjaw",\n"rnrs",\n"sad",\n"sepsis",\n"severematerialloss",\n"shock",\n"sick",\n"smallbleeding",\n"stimulants",\n"stroke",\n"tachycardia",\n"thirst",\n"thoraxdestroyed",\n"tired",\n"trauma",\n"unconscious",\n"underweight",\n"venom",\n"wet",\n"withdrawal"\n\t\t};'
+
 
 
 def read(p):
@@ -80,7 +82,7 @@ def main():
 """
     awake_insert = """
 		// %s 资源索引兜底：反导出后目录名是小写 moodles，真机索引可能对不上
-		if (icons.Count == 0)
+		if (icons.Count < 2)
 		{
 			Sprite[] array2 = Resources.LoadAll<Sprite>("moodles");
 			for (int i = 0; i < array2.Length; i++)
@@ -91,12 +93,27 @@ def main():
 				}
 			}
 		}
+		// 实机读到 icons=1：LoadAll 在这套包里只返回了一个图标，整本状态图都是空的。
+		// 不再依赖 LoadAll 的行为，按名字逐个从 Resources 取（86 个名字来自工程里的 moodles/*.asset）。
+		if (icons.Count < 2)
+		{
+NAMES
+			for (int i = 0; i < ciMoodleNames.Length; i++)
+			{
+				Sprite ciSp = Resources.Load<Sprite>("moodles/" + ciMoodleNames[i]);
+				if (ciSp != null && !icons.ContainsKey(ciSp.name))
+				{
+					icons[ciSp.name] = ciSp;
+				}
+			}
+		}
 		if (backgroundIcons == null)
 		{
 			backgroundIcons = new Sprite[0];
 		}
 		CiDiag.NoteMoodleIcons(icons.Count, backgroundIcons.Length);
 """ % MARK
+    awake_insert = awake_insert.replace("NAMES", NAMES)
 
     add_top_anchor = """	public void AddMoodle(int intensity, string icon, string name, string desc, bool critical = false, bool chippedOnly = false)
 	{
@@ -166,13 +183,22 @@ def main():
 		}
 """ % MARK
 
+    upd_tick_anchor = """	private void Update()
+	{
+"""
+    upd_tick_insert = """		CiDiag.NoteMoodleTick(); // %s 每帧计数，配合面板 tick= 判断 Update 到底有没有跑
+""" % MARK
+
     s = read(mm) if os.path.exists(mm) else ""
     if s:
+        # Awake 里的 icons.Add 遇重名会抛 ArgumentException，整段 Awake 中断 → 图标表残缺。
+        # 换成索引器：行为一致但不抛。
         s2 = s
         for a, i, w in ((awake_anchor, awake_insert, "after"),
                         (add_top_anchor, add_top_insert, "after"),
                         (allmoodle_anchor, allmoodle_insert, "after"),
-                        (upd_anchor, upd_insert, "after")):
+                        (upd_anchor, upd_insert, "after"),
+                        (upd_tick_anchor, upd_tick_insert, "after")):
             if i.strip()[:40] in s2:
                 continue
             k = s2.find(a)
@@ -191,6 +217,12 @@ def main():
                 total += 1
             elif "ciMoodleIcon" not in s2:
                 rep.append("ANCHOR-MISS MoodleManager :: icons[icon]")
+        # 放在插入之后再改 icons.Add：先改会让上面 awake_anchor 匹配不到
+        if "icons[sprite.name] = sprite" not in s2:
+            if "			icons.Add(sprite.name, sprite);" in s2:
+                s2 = s2.replace("			icons.Add(sprite.name, sprite);",
+                                "			icons[sprite.name] = sprite; // %s 重名不抛异常" % MARK, 1)
+                total += 1
         if s2 != s:
             write(mm, s2)
         rep.append("MoodleManager patched")

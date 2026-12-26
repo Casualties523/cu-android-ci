@@ -256,6 +256,34 @@ public class CiDiag : MonoBehaviour
         NoteAuto("dig");
     }
 
+    // ---- 挖方块"进门"探针 ----
+    // 上面那行打在 DamageBlock 的判定处。如果面板上连一次都没出现（dig -），
+    // 就说明挖掘根本没走到 DamageBlock —— 在方法入口再记一次，区分"没进函数"和"进了没判定"。
+    public static string DigEnter = "-";
+    private static int digEnters;
+
+    public static void NoteDigEnter(int block, float dmg)
+    {
+        if (digEnters > 4) return;
+        digEnters++;
+        DigEnter = "block=" + block + " dmg=" + dmg.ToString("0.#");
+    }
+
+    // ---- 设置页勾选框诊断 ----
+    public static string UiReport = "-";
+
+    public static void NoteUi(string why)
+    {
+        try
+        {
+            UiReport = why;
+            warnCount++;
+            if (entries.Count >= 40) entries.RemoveAt(0);
+            entries.Add(new Entry { msg = "[ui] " + why, type = LogType.Warning });
+        }
+        catch { }
+    }
+
     // ---- moodle（左下角状态图标）诊断 ----
     // 图标链任何一处抛异常都会让"这一批"状态一个都不生成，所以这里只记最后一次原因，
     // 面板上看 moodle 一行就能判断到底是没建、建了透明，还是根本没跑到。
@@ -267,6 +295,13 @@ public class CiDiag : MonoBehaviour
     {
         MoodleEnter = s;
     }
+    private static int moodleTicks;
+
+    public static void NoteMoodleTick()
+    {
+        moodleTicks++;
+    }
+
     private static int moodleIcons = -1;
     private static int moodleBgs = -1;
 
@@ -306,7 +341,9 @@ public class CiDiag : MonoBehaviour
                 sb.Append("kids=").Append(kids)
                   .Append(" side=").Append(mm.sideMoodles ? 1 : 0)
                   .Append(" icons=").Append(moodleIcons)
-                  .Append(" bg=").Append(moodleBgs).Append(' ');
+                  .Append(" bg=").Append(moodleBgs)
+                  .Append(" act=").Append(mm.isActiveAndEnabled ? 1 : 0)
+                  .Append(" tick=").Append(moodleTicks).Append(' ');
             }
             sb.Append("ent=").Append(MoodleEnter).Append(' ');
             sb.Append("last=").Append(MoodleReport).Append(' ');
@@ -449,8 +486,9 @@ public class CiDiag : MonoBehaviour
         lines.Add("lang " + LangSource);
         try { lines.Add(PlayerLine()); } catch { }
         try { lines.Add(MoodleLine()); } catch { }
-        try { lines.Add("dig " + DigReport); } catch { }
+        try { lines.Add("dig " + DigReport + "   ent " + DigEnter); } catch { }
         try { lines.Add("console " + ConsoleReport); } catch { }
+        try { lines.Add("ui " + UiReport); } catch { }
         try { lines.Add(GenLine()); } catch { }
         try { lines.Add("menu " + CuMainMenu.Report); } catch { }
         int s0 = System.Math.Max(0, entries.Count - 3);

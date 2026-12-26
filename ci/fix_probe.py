@@ -29,6 +29,22 @@ INSERT = """		blockDamage.UpdateSprite();
 		if (blockDamage.damage >= blockInfo.health)""" % MARK
 
 
+
+ENTER_MARK = "[CI-Probe-Entry]"
+ENTER_ANCHOR = """	public void DamageBlock(Vector2Int pos, float dmg, bool hitSound = true, bool bonusMetal = false, bool ignoreLoot = false)
+	{
+"""
+ENTER_INSERT = """	public void DamageBlock(Vector2Int pos, float dmg, bool hitSound = true, bool bonusMetal = false, bool ignoreLoot = false)
+	{
+		try
+		{
+			global::CiDiag.NoteDigEnter(GetBlock(pos), dmg); // %s
+		}
+		catch (System.Exception)
+		{
+		}
+""" % ENTER_MARK
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"
     p = os.path.join(root, "Assets", "Scripts", "Assembly-CSharp", "WorldGeneration.cs")
@@ -43,6 +59,13 @@ def main():
         print("[fix_probe] ANCHOR-MISS DamageBlock")
         return 0
     s = s.replace(ANCHOR, INSERT, 1)
+    # 入口探针：区分"挖掘没进 DamageBlock"和"进了但没判定到阈值"
+    if ENTER_MARK not in s:
+        if ENTER_ANCHOR in s:
+            s = s.replace(ENTER_ANCHOR, ENTER_INSERT, 1)
+            print("[fix_probe] patched DamageBlock entry")
+        else:
+            print("[fix_probe] ANCHOR-MISS DamageBlock entry")
     io.open(p, "w", encoding="utf-8", newline="\n", errors="surrogateescape").write(s)
     print("[fix_probe] patched DamageBlock")
     return 0
