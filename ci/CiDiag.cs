@@ -157,13 +157,31 @@ public class CiDiag : MonoBehaviour
     private static bool holdUsed;
     private static float panelNext;
     private static string panelText = "";
+    private static float panelUntil;   // >0 表示到点自动关；<=0 表示常开（cu panel on）
     private static GUIStyle panelStyle;
 
     public static bool PanelOn { get { return panelOn; } }
 
-    public static void SetPanel(bool v) { panelOn = v; panelNext = 0f; }
+    /// <summary>指令栏用：on 常开（不自动关），off 立即关。</summary>
+    public static void SetPanel(bool v)
+    {
+        panelOn = v;
+        panelUntil = 0f;
+        panelNext = 0f;
+    }
 
-    public static void TogglePanel() { panelOn = !panelOn; panelNext = 0f; }
+    /// <summary>五指手势用：开的时候自动 10 秒后关，省得再按住一次。</summary>
+    public static void TogglePanel()
+    {
+        panelOn = !panelOn;
+        panelUntil = panelOn ? (Time.unscaledTime + 10f) : 0f;
+        panelNext = 0f;
+    }
+
+    public static float PanelAutoCloseIn
+    {
+        get { return (panelOn && panelUntil > 0f) ? Mathf.Max(0f, panelUntil - Time.unscaledTime) : -1f; }
+    }
 
     private static void HandlePanelGesture()
     {
@@ -182,6 +200,12 @@ public class CiDiag : MonoBehaviour
             {
                 holdSince = -1f;
                 holdUsed = false;
+            }
+
+            if (panelOn && panelUntil > 0f && Time.unscaledTime >= panelUntil)
+            {
+                panelOn = false;
+                panelUntil = 0f;
             }
         }
         catch { }
@@ -217,7 +241,9 @@ public class CiDiag : MonoBehaviour
     {
         System.Text.StringBuilder sb = new System.Text.StringBuilder();
         sb.Append("fps=").Append(Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.smoothDeltaTime)));
-        sb.Append("  [5-finger hold 1s = close]").Append('\n');
+        float left = PanelAutoCloseIn;
+        if (left >= 0f) sb.Append("  [auto-close ").Append(Mathf.CeilToInt(left)).Append("s / 5-finger = close]").Append('\n');
+        else sb.Append("  [stays open - cu panel off to hide]").Append('\n');
         try
         {
             string[] ls = Lines();
