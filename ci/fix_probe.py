@@ -45,8 +45,69 @@ ENTER_INSERT = """	public void DamageBlock(Vector2Int pos, float dmg, bool hitSo
 		}
 """ % ENTER_MARK
 
+ATK_MARK = "[CI-Probe-Atk]"
+ATK_ANCHOR = """			atk.damage *= WorldGeneration.GetRunSettingFloat("attackdamage");
+			atk.structuralDamage *= WorldGeneration.GetRunSettingFloat("attackdamage");
+"""
+ATK_INSERT = """			atk.damage *= WorldGeneration.GetRunSettingFloat("attackdamage");
+			atk.structuralDamage *= WorldGeneration.GetRunSettingFloat("attackdamage");
+			// %s 一次挥击的两个伤害字段：打生物走 damage，挖方块走 structuralDamage；
+			// 若 struct=0 那就是"手上这件东西本来就不挖方块"，跟渲染/输入无关。
+			try
+			{
+				global::CiDiag.NoteAtk("dmg=" + atk.damage.ToString("0.##") + " struct=" + atk.structuralDamage.ToString("0.##")
+					+ " dist=" + atk.distance.ToString("0.##") + " swing=" + (atk.physicalSwing ? 1 : 0) + " slot=" + slot);
+			}
+			catch (System.Exception)
+			{
+			}
+""" % ATK_MARK
+
+HIT_MARK = "[CI-Probe-AtkHit]"
+HIT_ANCHOR = """					if (raycastHit2D3.transform.CompareTag("BlockGround"))
+					{
+"""
+HIT_INSERT = """					// %s 命中体标签：分辨"根本没打到 BlockGround"和"打到了但伤害不够"
+					try
+					{
+						global::CiDiag.NoteAtkHit(raycastHit2D3.transform.tag, raycastHit2D3.transform.name);
+					}
+					catch (System.Exception)
+					{
+					}
+					if (raycastHit2D3.transform.CompareTag("BlockGround"))
+					{
+""" % HIT_MARK
+
+
+def patch_body(root):
+    p = os.path.join(root, "Assets", "Scripts", "Assembly-CSharp", "Body.cs")
+    if not os.path.exists(p):
+        print("[fix_probe] MISS " + p)
+        return
+    s = io.open(p, "r", encoding="utf-8-sig", errors="surrogateescape").read()
+    orig = s
+    n = 0
+    if ATK_MARK not in s:
+        if ATK_ANCHOR in s:
+            s = s.replace(ATK_ANCHOR, ATK_INSERT, 1)
+            n += 1
+        else:
+            print("[fix_probe] ANCHOR-MISS Attack() atk fields")
+    if HIT_MARK not in s:
+        if HIT_ANCHOR in s:
+            s = s.replace(HIT_ANCHOR, HIT_INSERT, 1)
+            n += 1
+        else:
+            print("[fix_probe] ANCHOR-MISS BlockGround branch")
+    if s != orig:
+        io.open(p, "w", encoding="utf-8", newline="\n", errors="surrogateescape").write(s)
+    print("[fix_probe] body patches=%d" % n)
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"
+    patch_body(root)
     p = os.path.join(root, "Assets", "Scripts", "Assembly-CSharp", "WorldGeneration.cs")
     if not os.path.exists(p):
         print("[fix_probe] MISS " + p)

@@ -147,6 +147,42 @@ OLD_BLOCK = re.compile(
     r"\tprivate void UpdateLogScreen\(\)\n\t\{.*?\n\t\}\n(?=\n|\tprivate|\tpublic|\tinternal|\Z)", re.S)
 
 
+# --- 控制台指令 `cu`：用户要求把四指/五指手势去掉，改由指令栏召唤 ---
+CMD_MARK = "[CI-Cmd]"
+CMD_ANCHOR = """\t\tstatic void SpawnBodyItem(string cat)
+\t\t{
+"""
+
+CMD_INSERT = """\t\t// %s 召唤指令：多指手势全部弃用，诊断/模组面板一律走指令栏
+\t\t//   cu          打印诊断（和以前弹窗里的那几行同一份内容）
+\t\t//   cu mods     开关模组面板（cu mods on / cu mods off 也可）
+\t\t//   cu dump     立刻写一份 cu-probe.log 并回显路径
+\t\tCommands.Add(new Command("cu", "CI diagnostics: cu | cu mods [on/off] | cu dump", (string[] args) =>
+\t\t{
+\t\t\tstring ciSub = args.Length >= 2 ? args[1].ToLower() : "diag";
+\t\t\tif (ciSub == "mods")
+\t\t\t{
+\t\t\t\tif (args.Length >= 3)
+\t\t\t\t{
+\t\t\t\t\tglobal::CuModsPanel.SetShow(args[2].ToLower() != "off" && args[2].ToLower() != "false" && args[2] != "0");
+\t\t\t\t}
+\t\t\t\telse
+\t\t\t\t{
+\t\t\t\t\tglobal::CuModsPanel.ToggleShow();
+\t\t\t\t}
+\t\t\t\tLogToConsole("mods panel " + (global::CuModsPanel.IsShown ? "on" : "off"));
+\t\t\t\treturn;
+\t\t\t}
+\t\t\tif (ciSub == "dump")
+\t\t\t{
+\t\t\t\tLogToConsole("dumped -> " + global::CiDiag.DumpNow("cmd"));
+\t\t\t\treturn;
+\t\t\t}
+\t\t\tLogToConsole(string.Join("\\n", global::CiDiag.Lines()));
+\t\t}, null, ("sub", "diag (default) / mods [on|off] / dump")));
+""" % CMD_MARK
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "ExportedProject"
     p = os.path.join(root, "Assets", "Scripts", "Assembly-CSharp", "ConsoleScript.cs")
@@ -176,6 +212,12 @@ def main():
             n += 1
         else:
             print("[fix_console] ANCHOR-MISS UpdateLogScreen()")
+    if CMD_MARK not in s:
+        if CMD_ANCHOR in s:
+            s = s.replace(CMD_ANCHOR, CMD_INSERT + CMD_ANCHOR, 1)
+            n += 1
+        else:
+            print("[fix_console] ANCHOR-MISS SpawnBodyItem()")
     if s != orig:
         write(p, s)
     print("[fix_console] patches=%d" % n)

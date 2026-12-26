@@ -1,4 +1,4 @@
-// CuModsPanel.cs —— 模组面板（四指同按 0.35s 呼出/收起）
+// CuModsPanel.cs —— 模组面板（控制台指令 `cu mods` 开关；多指手势已去掉）
 // 只读展示 CuMods.All，不改任何游戏状态；验签失败、字段没写进去都能一眼看出是哪包、为什么。
 using System.Collections.Generic;
 using System.Text;
@@ -22,20 +22,27 @@ public class CuModsPanel : MonoBehaviour
         Instance = go.AddComponent<CuModsPanel>();
     }
 
+    // 多指手势已按用户要求去掉：面板只由控制台指令 `cu mods` 开关（指令栏已经能用了）。
+    public static void ToggleShow()
+    {
+        if (Instance == null) return;
+        Instance.show = !Instance.show;
+        Instance.scroll = Vector2.zero;
+        Instance.held = -1f;
+    }
+
+    public static void SetShow(bool on)
+    {
+        if (Instance == null) return;
+        Instance.show = on;
+        if (on) Instance.scroll = Vector2.zero;
+    }
+
+    public static bool IsShown { get { return Instance != null && Instance.show; } }
+
     private void Update()
     {
-        // 五指同按 1.0s 切换；四指太容易在操作中被误触，抬到五指
-        if (Input.touchCount >= 5)
-        {
-            if (held < 0f) held = Time.unscaledTime;
-            else if (Time.unscaledTime - held > 1.0f)
-            {
-                show = !show;
-                scroll.y = 0f;
-                held = -1f;
-            }
-        }
-        else held = -1f;
+        // 不再读 Input.touchCount：任何多指/单手误触都不该再弹面板。
     }
 
     private void OnGUI()
@@ -64,7 +71,7 @@ public class CuModsPanel : MonoBehaviour
         GUILayout.Label("<b>MODS</b>  game " + CuMods.GameVersion + "   loaded " + ok + " / failed " + bad
                         + "   (" + all.Count + " found)", st);
         GUILayout.Label("dir: " + CuMods.PrimaryDir, st);
-        GUILayout.Label("4-finger tap to close", st);
+        GUILayout.Label("type `cu mods` in console to close", st);
         GUILayout.Space(fs * 0.5f);
 
         scroll = GUILayout.BeginScrollView(scroll);

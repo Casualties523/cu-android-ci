@@ -3,8 +3,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// CI 诊断层：把运行时错误直接画到屏幕上，方便只有手机、没有 logcat 的时候截图定位。
-// 三指同时点按屏幕可切换显示/隐藏。
+// CI 诊断层：只做落盘探针（persistentDataPath/cu-probe.log），不在画面上画任何东西。
 public class CiDiag : MonoBehaviour
 {
     private class Entry
@@ -18,26 +17,17 @@ public class CiDiag : MonoBehaviour
     private static readonly List<Entry> entries = new List<Entry>();
     private static int errCount;
     private static int warnCount;
-    // 诊断面板的呼出方式：4 指（含 5 指）按住 0.12 秒即弹出，松手后 10 秒自动关闭，
-    // 想再看就再按一次 —— 没有"开/关"状态，所以不会卡在开着的状态。
-    // 另外进图和几个关键事件（moodle 要加图标、打开指令栏、第一次挖方块）会自动弹一次，
-    // 同时把这些行落盘到 persistentDataPath/cu-probe.log，拿不到截图就把文件发回来。
-    // 翻页仍是点状态行，单点不受影响。
-    private bool show = false;
-    private float tapTime = -1f;
-    private float showUntil = -1f;
-    private float fourHold;
+    // 面板已移除：进图与关键事件（moodle、指令栏、第一次挖方块）只追加到 cu-probe.log，
+    // 屏幕上不再有任何诊断浮层，也不会再有多指手势。
     private static int probeTicks;
     private static float probeNext;
 
-    /// <summary>让诊断面板自动亮一段时间（零操作呼出）。</summary>
+    /// <summary>记录一次关键事件（只落盘，不弹面板）。</summary>
     public static void NoteAuto(string why)
     {
         try
         {
             if (inst == null) return;
-            inst.showUntil = Time.unscaledTime + 8f;
-            inst.show = true;
             CiDiag.RefreshUiSnapshot();
             Dump("auto:" + why);
         }
@@ -133,35 +123,7 @@ public class CiDiag : MonoBehaviour
 
     private void Update()
     {
-        // 到点自动收起；任何一次触发（手势 / NoteAuto）都只是把 10 秒倒计时续上，
-        // 不是开关式切换，所以不会再出现"打开了关不掉"。
-        if (show && Time.unscaledTime >= showUntil) show = false;
-
-        // 4 指及以上按住即弹（5 指同理），松手后 10 秒自动关；按住不放就一直续期。
-        try
-        {
-            if (Input.touchCount >= 4)
-            {
-                fourHold += Time.unscaledDeltaTime;
-                if (fourHold > 0.12f)
-                {
-                    showUntil = Time.unscaledTime + 10f;
-                    if (!show)
-                    {
-                        show = true;
-                        CiDiag.RefreshUiSnapshot();
-                        Dump("gesture" + Input.touchCount);
-                    }
-                }
-            }
-            else
-            {
-                fourHold = 0f;
-            }
-        }
-        catch { }
-
-        // 进图后自动亮一次，让人不用做任何动作也能看到基础状态。
+        // 进图落一次盘，方便事后查启动状态（屏幕上不显示）。
         if (!booted && Time.unscaledTime > 6f)
         {
             booted = true;
@@ -173,13 +135,59 @@ public class CiDiag : MonoBehaviour
             uiNext = Time.unscaledTime + 3f;
             try { CuUiFit.Apply(); } catch { }
             try { CuMainMenu.Install(); } catch { }
-            if (show) { RefreshUiSnapshot(); Dump("-"); }
+            RefreshUiSnapshot();
+            Dump("-");
         }
     }
 
     private static bool booted;
 
     /// <summary>把当前这一屏诊断行追加到 persistentDataPath/cu-probe.log（时间戳 + 行）。</summary>
+    /// <summary>攻击参数（挖方块 vs 打生物是两套字段：structuralDamage / damage）。</summary>
+    public static string AtkReport = "(none)";
+
+    /// <summary>一次攻击里打到的东西（标签+名字，留最近 4 条），用来看有没有走到 BlockGround 分支。</summary>
+    public static string AtkHitReport = "(none)";
+
+    public static void NoteAtk(string s)
+    {
+        try { AtkReport = s; } catch { }
+    }
+
+    private static readonly List<string> atkHits = new List<string>();
+
+    public static void NoteAtkHit(string tag, string name)
+    {
+        try
+        {
+            string one = (string.IsNullOrEmpty(tag) ? "?" : tag) + "/" + (name ?? "?");
+            if (atkHits.Count == 0 || atkHits[atkHits.Count - 1] != one) atkHits.Add(one);
+            while (atkHits.Count > 4) atkHits.RemoveAt(0);
+            AtkHitReport = string.Join(" | ", atkHits.ToArray());
+        }
+        catch { }
+    }
+
+    /// <summary>给控制台 `cu` 指令用：返回当前诊断各行（和落盘内容同一份）。</summary>
+    public static string[] Lines()
+    {
+        try { return BuildLines().ToArray(); }
+        catch (System.Exception e) { return new string[] { "diag err " + e.GetType().Name }; }
+    }
+
+    /// <summary>给控制台 `cu dump` 用：忽略节流，立刻写一份 cu-probe.log。</summary>
+    public static string DumpNow(string why)
+    {
+        try
+        {
+            probeNext = 0f;
+            probeTicks = System.Math.Min(probeTicks, 599);
+            Dump("cmd:" + why);
+            return System.IO.Path.Combine(Application.persistentDataPath, "cu-probe.log");
+        }
+        catch (System.Exception e) { return "dump err " + e.GetType().Name; }
+    }
+
     private static void Dump(string why)
     {
         try
@@ -487,6 +495,8 @@ public class CiDiag : MonoBehaviour
         try { lines.Add(PlayerLine()); } catch { }
         try { lines.Add(MoodleLine()); } catch { }
         try { lines.Add("dig " + DigReport + "   ent " + DigEnter); } catch { }
+        try { lines.Add("atk " + AtkReport); } catch { }
+        try { lines.Add("hit " + AtkHitReport); } catch { }
         try { lines.Add("console " + ConsoleReport); } catch { }
         try { lines.Add("ui " + UiReport); } catch { }
         try { lines.Add(GenLine()); } catch { }
@@ -500,100 +510,5 @@ public class CiDiag : MonoBehaviour
             lines.Add("[" + e.type + "] " + m);
         }
         return lines;
-    }
-
-    private static Font uiFont;
-
-    private void OnGUI()
-    {
-        if (!show) return;
-        int fs = Mathf.Max(10, Mathf.RoundToInt(Screen.height / 92f));
-        // IMGUI 默认字体在 IL2CPP 包里字形表是坏的（面板上会出 "wam !§lub4" 这种乱码），
-        // 显式取引擎自带的老版 UI 字体，取不到再退回默认，至少不影响读数。
-        try
-        {
-            if (uiFont == null)
-            {
-                uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                if (uiFont == null) uiFont = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            }
-            if (uiFont != null && GUI.skin.font != uiFont) GUI.skin.font = uiFont;
-        }
-        catch { }
-        GUI.skin.label.fontSize = fs;
-        GUI.skin.label.wordWrap = true;
-
-        List<string> lines = new List<string>();
-        if (page == 0)
-        {
-            lines = BuildLines();
-        }
-        else if (page == 1)
-        {
-            lines.Add("p1 ui  scale " + CuUiFit.Scale.ToString("0.00") + "  " + CuUiFit.ClipReport + "  " + CuWindow.Report + "  " + CuMainMenu.Report);
-            try { lines.Add(CuUiFit.BackdropReport); } catch { }
-            if (badMats.Count > 0)
-            {
-                lines.Add("badMat " + badMats.Count);
-                for (int i2 = 0; i2 < badMats.Count && i2 < 8; i2++)
-                {
-                    string bm = badMats[i2];
-                    if (bm.Length > 52) bm = bm.Substring(0, 52);
-                    lines.Add("  " + bm);
-                }
-            }
-            string u = uiLine ?? "";
-            string[] parts = u.Split('\n');
-            for (int i2 = 0; i2 < parts.Length && i2 < 14; i2++)
-            {
-                if (parts[i2].Trim().Length > 0) lines.Add(parts[i2].Trim());
-            }
-        }
-        else
-        {
-            lines.Add("p2 errors  err " + errCount + "  warn " + warnCount);
-            int s0 = System.Math.Max(0, entries.Count - 14);
-            for (int i2 = s0; i2 < entries.Count; i2++)
-            {
-                Entry e = entries[i2];
-                string m = e.msg ?? "";
-                if (m.Length > 64) m = m.Substring(0, 64);
-                lines.Add("[" + e.type + "] " + m);
-                string st = (e.stack ?? "").Trim().Replace('\n', ' ');
-                if (st.Length > 64) st = st.Substring(0, 64);
-                if (st.Length > 0) lines.Add("   " + st);
-            }
-        }
-
-        int lineH = fs + 3;
-        int w = Mathf.RoundToInt(Screen.width * 0.62f);
-        int h = Mathf.RoundToInt(lineH * lines.Count * 1.6f) + 14;
-        int hardMax = Mathf.RoundToInt(Screen.height * 0.56f);
-        if (h > hardMax) h = hardMax;
-
-        GUI.color = new Color(0f, 0f, 0f, 0.66f);
-        GUI.DrawTexture(new Rect(8, 8, w, h), Texture2D.whiteTexture);
-        GUI.color = Color.white;
-
-        // BeginGroup 会把超出的行裁掉，避免长行画到框外"穿"出去
-        GUI.BeginGroup(new Rect(8, 8, w, h));
-        GUILayout.BeginArea(new Rect(6, 4, w - 12, h - 8));
-        for (int i = 0; i < lines.Count; i++)
-        {
-            GUILayout.Label(lines[i]);
-        }
-        GUILayout.EndArea();
-        GUI.EndGroup();
-
-        // 不再挂 UI±/BG± 那排调节按钮：游戏里用不上，还挡画面。
-        // 只留一条窄状态行，点一下循环翻页（p0/p1/p2）。
-        int bh = fs + 10;
-        int by = 8 + h + 6;
-        if (by + bh > Screen.height - 4) by = Screen.height - bh - 4;
-        string tab = "p" + page + "/2   ui " + CuUiFit.Scale.ToString("0.00") + "   bg " + CuUiFit.BgScale.ToString("0.00");
-        if (GUI.Button(new Rect(8, by, Screen.width * 0.30f, bh), tab))
-        {
-            page = (page + 1) % 3;
-        }
     }
 }

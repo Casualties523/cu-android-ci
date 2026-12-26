@@ -322,21 +322,124 @@ SH_DESTRUCT = r'''Shader "%(NAME)s"
 }
 '''
 
-# 液体专用：其余精灵原样贴图，只有液体要把 alpha 压下来、颜色往白提一点。
-# 原版水面靠 Shader Graph 算透明度和折射，反导出后只剩一张不透明的水色贴图，
-# 直接贴上去就是一块实心蓝 —— 实机反馈"这水也太蓝了吧"就是这个。
-# 这里不追求物理正确，只把观感拉回"淡透明的一层水"。
-SH_LIQUID = r'''Shader "%(NAME)s"
+# ---------------------------------------------------------------------------
+# 液体着色器族（水 / 脏水 / 油 / 树液 / 水藻 / 岩浆 / 红泥 / 液面填充）
+#
+# 全部按 1.0.2 安卓包里反编译出来的真实 GLSL 复刻（sh102_spec/*.glsl 里是可读的
+# hlslcc 输出，不是猜的）。原版七种液体共用同一套骨架：
+#   1) 顶点色 * _RendererColor，alpha 直接来自顶点色；
+#   2) 三层值噪声 0.125*N(8u) + 0.25*N(4u) + 0.5*N(2u)，采两次（uv+0.025t / uv-0.024t），
+#      d = nA*nB - 0.5；
+#   3) 液面贴图 UV = (屏幕x + 0.5d + 0.1t, 1 - 屏幕y + 0.5d) —— 屏幕空间，所以整屏水纹连续；
+#   4) 液面遮罩 = LIQUIDCIRCLE 的 A，按粒子四边形 uv 取，决定每一格水的轮廓；
+#   5) 受光 = col * (Σ light*blend.x) + (Σ light*blend.y)，再乘 _HDREmulationScale。
+# 各液体的差别只在“贴图 + 合成公式”，下面每个常数都是照抄反编译结果。
+#
+# 之前一律采 _MainTex —— 但水/油/树液/脏水/水藻的材质里根本没有 _MainTex（它是 fileID 0），
+# 每格水都贴成默认白图再乘 0.52 alpha，就是实机看到的“白雾雾一片”。这是本轮根因。
+_LIQ_TEX1 = "_SampleTexture2D_b09e3456ac1444539b53e06208e61251_Texture_1_Texture2D"
+_LIQ_TEX2 = "_SampleTexture2D_e7896186ac794a1fa26e453638d2716d_Texture_1_Texture2D"
+
+# 原版哈希（hlslcc 里的 LCG），逐位照抄，噪声图案才跟原版对得上
+_LIQ_NOISE = r'''
+            float ciHash (uint x, uint y)
+            {
+                uint a = (y ^ 1103515245u);
+                uint b = a * (a + x);
+                b ^= (b >> 5);
+                b *= 668265261u;
+                b >>= 8;
+                return float(b) * 5.96046519e-08;
+            }
+
+            float ciNoise (float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = fract(p);
+                float2 u = f * f * (3.0 - 2.0 * f);
+                uint xi = (uint)(int)i.x;
+                uint yi = (uint)(int)i.y;
+                float a = ciHash(xi, yi);
+                float b = ciHash(xi + 1u, yi);
+                float c = ciHash(xi, yi + 1u);
+                float d = ciHash(xi + 1u, yi + 1u);
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            float ciWarp (float2 uv)
+            {
+                return ciNoise(uv * 8.0) * 0.125 + ciNoise(uv * 4.0) * 0.25 + ciNoise(uv * 2.0) * 0.5;
+            }
+
+            float2 ciSurfUV (float2 suv, float2 uv, float t)
+            {
+                float nA = ciWarp(uv + t * 0.025);
+                float nB = ciWarp(uv - t * 0.024);
+                float d = nA * nB - 0.5;
+                return float2(suv.x + d * 0.5 + t * 0.1, 1.0 - suv.y + d * 0.5);
+            }
+'''
+
+# 受光累加：四档 ShapeLight，按 blend 因子拆成“乘”和“加”两路，最后再乘 HDR 强度
+_LIQ_LIGHT = r'''
+            float3 ciShapeLight (float3 col, float2 suv)
+            {
+                float3 addv = 0.0;
+                float3 mulv = 0.0;
+#ifdef USE_SHAPE_LIGHT_TYPE_0
+                mulv += tex2D(_ShapeLightTexture0, suv).rgb * _ShapeLightBlendFactors0.x;
+                addv += tex2D(_ShapeLightTexture0, suv).rgb * _ShapeLightBlendFactors0.y;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_1
+                mulv += tex2D(_ShapeLightTexture1, suv).rgb * _ShapeLightBlendFactors1.x;
+                addv += tex2D(_ShapeLightTexture1, suv).rgb * _ShapeLightBlendFactors1.y;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_2
+                mulv += tex2D(_ShapeLightTexture2, suv).rgb * _ShapeLightBlendFactors2.x;
+                addv += tex2D(_ShapeLightTexture2, suv).rgb * _ShapeLightBlendFactors2.y;
+#endif
+#ifdef USE_SHAPE_LIGHT_TYPE_3
+                mulv += tex2D(_ShapeLightTexture3, suv).rgb * _ShapeLightBlendFactors3.x;
+                addv += tex2D(_ShapeLightTexture3, suv).rgb * _ShapeLightBlendFactors3.y;
+#endif
+#if !defined(USE_SHAPE_LIGHT_TYPE_0) && !defined(USE_SHAPE_LIGHT_TYPE_1) && !defined(USE_SHAPE_LIGHT_TYPE_2) && !defined(USE_SHAPE_LIGHT_TYPE_3)
+                return max(col, 0.0);
+#else
+                return max((col * mulv + addv) * _HDREmulationScale, 0.0);
+#endif
+            }
+'''
+
+# 水藻的格子辉光：原版按世界坐标每格算一次 hash，sin/cos 画圆点，
+# 只在离格线 0.08 以内、且圆点半径 0.93 之外才点亮，时间是 0.3 倍速。
+_LIQ_SPARKLE = r'''
+            float ciSparkle (float2 wp, float t)
+            {
+                float2 ip = floor(wp);
+                float2 fp = fract(wp);
+                float2 edge = min(fp, 1.0 - fp);
+                if (min(edge.x, edge.y) > 0.08) return 0.0;
+                uint xi = (uint)(int)ip.x;
+                uint yi = (uint)(int)ip.y;
+                float2 ph = float2(ciHash(xi, yi), ciHash(xi + 7919u, yi + 104729u));
+                float2 off = float2(sin(ph.x * 6.2831853 * t), cos(ph.y * 6.2831853 * t)) * 0.5 - 0.5;
+                float2 rel = fp - step(0.5, fp);
+                float dd = 1.0 - length(off - rel);
+                return dd >= 0.93 ? 1.0 : 0.0;
+            }
+'''
+
+_LIQ_DEFAULT_VERT = r'''                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _RendererColor;
+                o.screenPos = ComputeScreenPos(o.pos);
+                o.world = mul(unity_ObjectToWorld, v.vertex).xyz;'''
+
+_LIQ_BASE = r'''Shader "%(NAME)s"
 {
     Properties
     {
-        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
-        _GraphTex ("Graph Texture", 2D) = "white" {}
-        _HasGraphTex ("Has Graph Texture", Float) = 0
-        _Color ("Tint", Color) = (1,1,1,1)
-        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
-        _CuLiquidAlpha ("Liquid Alpha", Range(0,1)) = 0.52
-        _CuLiquidWhiten ("Whiten", Range(0,1)) = 0.22
+@PROPS@
     }
     SubShader
     {
@@ -350,7 +453,7 @@ SH_LIQUID = r'''Shader "%(NAME)s"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 3.0
+            #pragma target 3.5
             #pragma multi_compile_local USE_SHAPE_LIGHT_TYPE_0 USE_SHAPE_LIGHT_TYPE_1 USE_SHAPE_LIGHT_TYPE_2 USE_SHAPE_LIGHT_TYPE_3
             #include "UnityCG.cginc"
 
@@ -363,86 +466,42 @@ SH_LIQUID = r'''Shader "%(NAME)s"
 
             struct v2f
             {
-                float4 pos   : SV_POSITION;
-                fixed4 color : COLOR;
-                float2 uv    : TEXCOORD0;
+                float4 pos       : SV_POSITION;
+                float4 color     : COLOR;
+                float2 uv        : TEXCOORD0;
                 float4 screenPos : TEXCOORD1;
+                float3 world     : TEXCOORD2;
             };
 
-            sampler2D _MainTex;
-            sampler2D _GraphTex;
-            float _HasGraphTex;
-            fixed4 _Color;
-            fixed4 _RendererColor;
-            float _CuLiquidAlpha;
-            float _CuLiquidWhiten;
+@DECL@
 
-            float  _UseSceneLighting;
+            fixed4 _RendererColor;
             float  _HDREmulationScale;
-#ifdef USE_SHAPE_LIGHT_TYPE_0
-            sampler2D _ShapeLightTexture0; float2 _ShapeLightBlendFactors0; float4 _ShapeLightMaskFilter0; float4 _ShapeLightInvertedFilter0;
-#endif
+            // 0 号受光图无条件声明：岩浆只吃这一张，且原版也是这样
+            sampler2D _ShapeLightTexture0; float2 _ShapeLightBlendFactors0;
 #ifdef USE_SHAPE_LIGHT_TYPE_1
-            sampler2D _ShapeLightTexture1; float2 _ShapeLightBlendFactors1; float4 _ShapeLightMaskFilter1; float4 _ShapeLightInvertedFilter1;
+            sampler2D _ShapeLightTexture1; float2 _ShapeLightBlendFactors1;
 #endif
 #ifdef USE_SHAPE_LIGHT_TYPE_2
-            sampler2D _ShapeLightTexture2; float2 _ShapeLightBlendFactors2; float4 _ShapeLightMaskFilter2; float4 _ShapeLightInvertedFilter2;
+            sampler2D _ShapeLightTexture2; float2 _ShapeLightBlendFactors2;
 #endif
 #ifdef USE_SHAPE_LIGHT_TYPE_3
-            sampler2D _ShapeLightTexture3; float2 _ShapeLightBlendFactors3; float4 _ShapeLightMaskFilter3; float4 _ShapeLightInvertedFilter3;
+            sampler2D _ShapeLightTexture3; float2 _ShapeLightBlendFactors3;
 #endif
-
-            void AccumLight (sampler2D tex, float2 suv, float2 blend, float4 mask, float4 inv,
-                             inout float3 addv, inout float3 mulv)
-            {
-                float3 L = tex2D(tex, suv).rgb;
-                if (dot(mask, mask) != 0.0) L *= dot(float4(1,1,1,1) - inv, mask);
-                addv += L * blend.x;
-                mulv += L * blend.y;
-            }
-
+@HELPERS@
+@LIGHT@
             v2f vert (appdata_t v)
             {
                 v2f o;
-                o.pos = UnityObjectToClipPos(v.vertex);
-                o.uv = v.uv;
-                o.color = v.color * _Color * _RendererColor;
-                o.screenPos = ComputeScreenPos(o.pos);
+@VERT@
                 return o;
             }
 
             fixed4 frag (v2f i) : SV_Target
             {
                 float2 suv = i.screenPos.xy / max(i.screenPos.w, 1e-5);
-
-                fixed4 c = tex2D(_MainTex, i.uv);
-                if (_HasGraphTex > 0.5) c = tex2D(_GraphTex, i.uv);
-                c *= i.color;
-                // 淡透明：压 alpha，把纯色往白提一点，避免一大块饱和蓝
-                c.rgb = lerp(c.rgb, fixed3(1, 1, 1), _CuLiquidWhiten);
-                c.a *= _CuLiquidAlpha;
-
-                float3 addv = 0, mulv = 0;
-#ifdef USE_SHAPE_LIGHT_TYPE_0
-                AccumLight(_ShapeLightTexture0, suv, _ShapeLightBlendFactors0, _ShapeLightMaskFilter0, _ShapeLightInvertedFilter0, addv, mulv);
-#endif
-#ifdef USE_SHAPE_LIGHT_TYPE_1
-                AccumLight(_ShapeLightTexture1, suv, _ShapeLightBlendFactors1, _ShapeLightMaskFilter1, _ShapeLightInvertedFilter1, addv, mulv);
-#endif
-#ifdef USE_SHAPE_LIGHT_TYPE_2
-                AccumLight(_ShapeLightTexture2, suv, _ShapeLightBlendFactors2, _ShapeLightMaskFilter2, _ShapeLightInvertedFilter2, addv, mulv);
-#endif
-#ifdef USE_SHAPE_LIGHT_TYPE_3
-                AccumLight(_ShapeLightTexture3, suv, _ShapeLightBlendFactors3, _ShapeLightMaskFilter3, _ShapeLightInvertedFilter3, addv, mulv);
-#endif
-#if !defined(USE_SHAPE_LIGHT_TYPE_0) && !defined(USE_SHAPE_LIGHT_TYPE_1) && !defined(USE_SHAPE_LIGHT_TYPE_2) && !defined(USE_SHAPE_LIGHT_TYPE_3)
-                addv = 1.0;
-#endif
-                // 岩浆/油/藻/污水都带 _ShapeLightTexture：受光才能跟洞穴亮度对得上
-                float3 lit = _HDREmulationScale * (addv * c.rgb + mulv) - c.rgb;
-                c.rgb = max(c.rgb + lit * _UseSceneLighting, 0.0);
-
-                return c;
+                float t = _Time.y;
+@FRAG@
             }
             ENDCG
         }
@@ -450,6 +509,148 @@ SH_LIQUID = r'''Shader "%(NAME)s"
     Fallback Off
 }
 '''
+
+
+def _liq_shader(props, decl, frag, helpers="", vert=None, light=None):
+    """拼一个液体 shader；NAME 留给最后写盘时 % 格式化。"""
+    light_code = _LIQ_LIGHT if light is None else light
+    return (_LIQ_BASE.replace("@PROPS@", props.strip("\n"))
+                    .replace("@DECL@", decl.strip("\n"))
+                    .replace("@HELPERS@", (_LIQ_NOISE + helpers).strip("\n"))
+                    .replace("@LIGHT@", light_code.strip("\n"))
+                    .replace("@VERT@", vert if vert else _LIQ_DEFAULT_VERT)
+                    .replace("@FRAG@", frag.strip("\n")))
+
+
+def _liq_props(tex1, tex2, label1, label2, extra=""):
+    p = '        %s ("%s", 2D) = "white" {}\n        %s ("%s", 2D) = "white" {}\n' % (
+        tex1, label1, tex2, label2)
+    if extra:
+        p += extra
+    return p + '        _RendererColor ("Renderer Color", Color) = (1,1,1,1)\n'
+
+
+# 纯水：屏幕空间水纹 + 背景倒影（背景按水纹的 rg 做 0.15 的折射扰动）
+SH_LIQ_WATER = _liq_shader(
+    props=_liq_props(_LIQ_TEX1, _LIQ_TEX2, "Water Surface", "Liquid Mask"),
+    decl="            sampler2D %s;\n            sampler2D %s;\n            sampler2D _CameraSortingLayerTexture;" % (
+        _LIQ_TEX1, _LIQ_TEX2),
+    frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
+                fixed4 surf = tex2D(%s, surfUV);
+                float mask = tex2D(%s, i.uv).w;
+                fixed3 bg = tex2D(_CameraSortingLayerTexture,
+                                  float2(suv.x + surf.r * 0.15, 1.1 - suv.y + surf.g * 0.15)).rgb;
+                fixed3 col = lerp(surf.rgb, bg, 0.5) * i.color.rgb;
+                float a = mask * (0.65 + 0.35 * surf.b) * i.color.a;
+                if (a <= 0.002) discard;
+                return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
+
+# 脏水/地下水：先围绕 0.2176 压对比度（0.4 倍），再乘 0.591/0.488/0.426 的土色
+SH_LIQ_DIRT = _liq_shader(
+    props=_liq_props(_LIQ_TEX1, _LIQ_TEX2, "Dirt Surface", "Liquid Mask"),
+    decl="            sampler2D %s;\n            sampler2D %s;" % (_LIQ_TEX1, _LIQ_TEX2),
+    frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
+                fixed4 surf = tex2D(%s, surfUV);
+                float mask = tex2D(%s, i.uv).w;
+                fixed3 base = (surf.rgb - 0.217637643) * 0.4 + 0.217637643;
+                fixed3 col = base * i.color.rgb * fixed3(0.591114223, 0.488356382, 0.425611287);
+                float a = mask * (0.65 + 0.35 * surf.b) * i.color.a;
+                if (a <= 0.002) discard;
+                return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
+
+# 油：颜色整体乘 2，alpha 再乘 (0.5 + 0.5*遮罩)，边缘更透
+SH_LIQ_OIL = _liq_shader(
+    props=_liq_props(_LIQ_TEX1, _LIQ_TEX2, "Oil Surface", "Liquid Mask"),
+    decl="            sampler2D %s;\n            sampler2D %s;" % (_LIQ_TEX1, _LIQ_TEX2),
+    frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
+                fixed4 surf = tex2D(%s, surfUV);
+                float mask = tex2D(%s, i.uv).w;
+                fixed3 col = surf.rgb * i.color.rgb * 2.0;
+                float a = mask * (0.95 + 0.05 * surf.b) * (0.5 + 0.5 * mask) * i.color.a;
+                if (a <= 0.002) discard;
+                return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
+
+# 树液：偏琥珀色（G 0.4598 / B 0.1085），alpha 0.9 + 0.1*贴图蓝
+SH_LIQ_SAP = _liq_shader(
+    props=_liq_props(_LIQ_TEX1, _LIQ_TEX2, "Sap Surface", "Liquid Mask"),
+    decl="            sampler2D %s;\n            sampler2D %s;" % (_LIQ_TEX1, _LIQ_TEX2),
+    frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
+                fixed4 surf = tex2D(%s, surfUV);
+                float mask = tex2D(%s, i.uv).w;
+                fixed3 col = surf.rgb * fixed3(1.0, i.color.g, i.color.b)
+                             * fixed3(i.color.r, 0.45983234, 0.108526155);
+                float a = mask * (0.9 + 0.1 * surf.b) * i.color.a;
+                if (a <= 0.002) discard;
+                return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
+
+# 水藻：贴图乘 (0.54,1.51,0.63) + 格子辉光乘 (0.656,5.99,0.254)，alpha 取辉光与液面亮的较大者
+SH_LIQ_ALGAE = _liq_shader(
+    props=_liq_props(_LIQ_TEX1, _LIQ_TEX2, "Algae Surface", "Liquid Mask"),
+    decl="            sampler2D %s;\n            sampler2D %s;" % (_LIQ_TEX1, _LIQ_TEX2),
+    helpers=_LIQ_SPARKLE,
+    frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
+                fixed4 surf = tex2D(%s, surfUV);
+                float mask = tex2D(%s, i.uv).w;
+                float pulse = ciSparkle(i.world.xy, t * 0.3);
+                fixed3 col = (surf.rgb * fixed3(0.54, 1.51, 0.63)
+                              + pulse * fixed3(0.656393588, 5.99215698, 0.254383892)) * i.color.rgb;
+                float a = mask * max(pulse, 0.8 + 0.2 * surf.b) * i.color.a;
+                if (a <= 0.002) discard;
+                return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
+
+# 岩浆：世界坐标取贴图（0.025 缩放），法线图偏移 0.18，颜色 = 岩浆图 * max(受光, 自发光)，alpha 恒 1
+SH_LIQ_MAGMA = _liq_shader(
+    props='        _MagmaTex ("Magma", 2D) = "white" {}\n'
+          '        _EmmisTex ("Emissive", 2D) = "white" {}\n'
+          '        _PerlinTex ("Perlin", 2D) = "white" {}\n'
+          '        _RendererColor ("Renderer Color", Color) = (1,1,1,1)\n',
+    decl="            sampler2D _MagmaTex;\n            sampler2D _EmmisTex;\n"
+         "            sampler2D _PerlinTex;",
+    light="",
+    vert=r'''                float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
+                wp.y += 0.4 * ciNoise(v.vertex.xy * 4.0);
+                o.pos = mul(UNITY_MATRIX_VP, float4(wp, 1.0));
+                o.uv = v.uv;
+                o.color = v.color * _RendererColor;
+                o.screenPos = ComputeScreenPos(o.pos);
+                o.world = wp;''',
+    frag=r'''                float2 tuv = i.world.xy * float2(0.01, 0.015);
+                float per = tex2D(_PerlinTex, tuv).x - 0.3;
+                float2 uv2 = i.world.xy * 0.025 + per * 0.18;
+                uv2.x += dot(_Time.yx, float2(0.0075, 0.01));
+                fixed3 mag = tex2D(_MagmaTex, uv2).rgb;
+                fixed3 emi = tex2D(_EmmisTex, uv2).rgb;
+                fixed3 lit = tex2D(_ShapeLightTexture0, float2(suv.x, 1.0 - suv.y)).rgb;
+                fixed3 col = mag * max(lit, emi) * i.color.rgb;
+                if (i.color.a <= 0.0) discard;
+                return fixed4(max(col, 0.0), i.color.a);''')
+
+# 红泥：世界坐标 0.035 取样，噪声给一点纵向偏移，alpha 恒 1
+SH_LIQ_SLUDGE = _liq_shader(
+    props='        _Sludge ("Sludge", 2D) = "white" {}\n'
+          '        _RendererColor ("Renderer Color", Color) = (1,1,1,1)\n',
+    decl="            sampler2D _Sludge;",
+    frag=r'''                float2 nz = float2(ciWarp(i.world.xy * 1.7), 0.0);
+                float2 uv2 = i.world.xy * 0.035 + float2(0.0, nz.x * 0.02);
+                fixed3 col = tex2D(_Sludge, uv2).rgb * i.color.rgb;
+                if (i.color.a <= 0.0) discard;
+                return fixed4(ciShapeLight(col, suv), i.color.a);''')
+
+# 液面填充（容器里的液体）：_MainTex 按四边形 uv，_FillAmount 以上全部裁掉
+SH_LIQ_FILL = _liq_shader(
+    props='        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}\n'
+          '        _FillAmount ("Fill Amount", Range(0,1)) = 1\n'
+          '        _RendererColor ("Renderer Color", Color) = (1,1,1,1)\n',
+    decl="            sampler2D _MainTex;\n            float _FillAmount;",
+    frag=r'''                fixed4 c = tex2D(_MainTex, i.uv);
+                c.a *= (i.uv.y >= _FillAmount) ? 0.0 : 1.0;
+                c *= i.color;
+                if (c.a <= 0.002) discard;
+                return fixed4(ciShapeLight(c.rgb, suv), saturate(c.a));''')
+
+# 兼容旧名：以前水面走 SH_WATER、其余液体走 SH_LIQUID
+SH_WATER = SH_LIQ_WATER
+SH_LIQUID = SH_LIQ_DIRT
 
 SH_BONUS = r'''Shader "%(NAME)s"
 {
@@ -636,121 +837,7 @@ SH_ABER = r'''Shader "%(NAME)s"
 }
 '''
 
-# 水面：按 1.0.2 安卓包的 GLSL 反推，不是"有色半透明块"。
-# 原版做法 = 采样相机已画好的背景（_CameraSortingLayerTexture），
-# UV 以 0.55 为轴垂直镜像（倒影），再叠加噪声偏移（0.15）；
-# 颜色 = 0.5*背景 + 0.5*噪声图；alpha = 液面遮罩的 A * ((1-噪声.z)*0.65 + 噪声.z) * 顶点色。
-# 属性名必须用 Shader Graph 导出的自动名，材质里的贴图绑定才能直接接上。
-SH_WATER = r'''Shader "%(NAME)s"
-{
-    Properties
-    {
-        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
-        _SampleTexture2D_b09e3456ac1444539b53e06208e61251_Texture_1_Texture2D ("Water Noise", 2D) = "white" {}
-        _SampleTexture2D_e7896186ac794a1fa26e453638d2716d_Texture_1_Texture2D ("Liquid Mask", 2D) = "white" {}
-        _Color ("Tint", Color) = (1,1,1,1)
-        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
-    }
-    SubShader
-    {
-        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
-        Cull Off
-        Lighting Off
-        ZWrite Off
-        Blend SrcAlpha OneMinusSrcAlpha
-        Pass
-        {
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment frag
-            #pragma target 3.0
-            #include "UnityCG.cginc"
-
-            struct appdata_t
-            {
-                float4 vertex : POSITION;
-                float4 color  : COLOR;
-                float2 uv     : TEXCOORD0;
-            };
-
-            struct v2f
-            {
-                float4 pos       : SV_POSITION;
-                float4 color     : COLOR;
-                float2 uv        : TEXCOORD0;
-                float4 screenPos : TEXCOORD1;
-            };
-
-            sampler2D _MainTex;
-            sampler2D _SampleTexture2D_b09e3456ac1444539b53e06208e61251_Texture_1_Texture2D;
-            sampler2D _SampleTexture2D_e7896186ac794a1fa26e453638d2716d_Texture_1_Texture2D;
-            sampler2D _CameraSortingLayerTexture;   // Renderer2D 每帧刷的"已画背景"
-            fixed4 _Color;
-            fixed4 _RendererColor;
-
-            v2f vert (appdata_t v)
-            {
-                v2f o;
-                o.pos = UnityObjectToClipPos(v.vertex);
-                o.uv = v.uv;
-                o.color = v.color * _Color * _RendererColor;
-                o.screenPos = ComputeScreenPos(o.pos);
-                return o;
-            }
-
-            float hash21 (float2 p)
-            {
-                p = frac(p * float2(123.34, 456.21));
-                p += dot(p, p + 45.32);
-                return frac(p.x * p.y);
-            }
-
-            float vnoise (float2 p)
-            {
-                float2 i = floor(p);
-                float2 f = frac(p);
-                float2 u = f * f * (3.0 - 2.0 * f);
-                float a = hash21(i);
-                float b = hash21(i + float2(1.0, 0.0));
-                float c = hash21(i + float2(0.0, 1.0));
-                float d = hash21(i + float2(1.0, 1.0));
-                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
-            }
-
-            fixed4 frag (v2f i) : SV_Target
-            {
-                // 噪声：原版是两层，频率 8 与 4，滚动速度 0.025 / -0.024
-                float2 tuv = i.uv + _Time.y * float2(0.025, -0.024);
-                float n8 = vnoise(tuv * 8.0);
-                float n4 = vnoise(tuv * 4.0 + 17.3);
-                float nz = vnoise(tuv * 6.0 + 41.7);
-                float3 n3 = float3(n8, n4, nz);
-
-                // 液面遮罩（LIQUIDCIRCLE 的 A 通道）
-                float mask = tex2D(_SampleTexture2D_e7896186ac794a1fa26e453638d2716d_Texture_1_Texture2D, i.uv).w;
-
-                // 背景：垂直镜像（倒影）+ 噪声偏移 0.15
-                float2 suv = i.screenPos.xy / max(i.screenPos.w, 1e-5);
-                float2 refUv = float2(suv.x, 1.1 - suv.y) + float2(n8, n4) * 0.15;
-                float3 bg = tex2D(_CameraSortingLayerTexture, refUv).rgb;
-
-                // 颜色 = 0.5 背景 + 0.5 噪声
-                float3 col = bg * 0.5 + n3 * 0.5;
-
-                // 透明度 = 遮罩 * ((1-噪声.z)*0.65 + 噪声.z) * 顶点色
-                float a = mask * ((1.0 - nz) * 0.65 + nz);
-                col *= i.color.rgb;
-                a *= i.color.a;
-
-                if (a <= 0.002) discard;
-                return fixed4(col, saturate(a));
-            }
-            ENDCG
-        }
-    }
-    Fallback Off
-}
-'''
+# 水面模板已并入上面的液体族（SH_WATER 只是 SH_LIQ_WATER 的别名）。
 
 SH_FOG = r'''Shader "%(NAME)s"
 {
@@ -1721,14 +1808,27 @@ def pick_template(name):
     if "humanshader" in n:
         return "lit", SH_LIT
 
-    # 只认纯净水：DirtWaterShader 不采样 _CameraSortingLayerTexture（算法不同），仍走液体模板。
-    if "watershader" in n and "dirtwater" not in n:
-        return "water", SH_WATER
-    # 其余液体走淡透明 + 受光模板。magma 也在这里（36 处 _ShapeLightTexture，不采屏幕图，靠流动+受光）。
-    for kw in ("liquidfill", "algaeshader", "sapshader", "oilshader", "magmashader",
-               "redsludgeshader", "dirtwatershader", "rainshader"):
-        if kw in n:
-            return "liquid", SH_LIQUID
+    # 七种液体各走各的模板，全部按 1.0.2 原版 GLSL 复刻（贴图属性名、alpha、受光都不同）。
+    # 之前一律吃 SH_LIQUID 采 _MainTex，而这些材质里没有 _MainTex（fileID 0）→ 每格水都贴成默认白图。
+    if "dirtwatershader" in n:
+        return "liquid", SH_LIQ_DIRT
+    if "watershader" in n:
+        return "liquid", SH_LIQ_WATER
+    if "algaeshader" in n:
+        return "liquid", SH_LIQ_ALGAE
+    if "oilshader" in n:
+        return "liquid", SH_LIQ_OIL
+    if "sapshader" in n:
+        return "liquid", SH_LIQ_SAP
+    if "magmashader" in n:
+        return "liquid", SH_LIQ_MAGMA
+    if "redsludgeshader" in n:
+        return "liquid", SH_LIQ_SLUDGE
+    if "liquidfill" in n:
+        return "liquid", SH_LIQ_FILL
+    # 雨滴/雪单独模板还没做，这轮先保持原样（旧液体模板），下一批单独处理。
+    if "rainshader" in n:
+        return "liquid", SH_LIQ_DIRT
     # 渐进破坏必须单独一套：它的观感全靠 _Progress 推两张叠加层，
     # 走普通精灵模板就只剩第一张图，被打和没被打一模一样。
     if "progressivedestruct" in n or "destruct" in n:
