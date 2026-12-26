@@ -124,7 +124,6 @@ public class CiDiag : MonoBehaviour
     private void Update()
     {
         HandlePanelGesture();
-        HandlePanelButton();
 
         // 进图落一次盘，方便事后查启动状态（屏幕上不显示）。
         if (!booted && Time.unscaledTime > 6f)
@@ -171,12 +170,19 @@ public class CiDiag : MonoBehaviour
         panelNext = 0f;
     }
 
-    /// <summary>五指手势用：开的时候自动 10 秒后关，省得再按住一次。</summary>
+    /// <summary>定时开：sec 秒后自动关（0 或负数 = 常开）。手势开面板就走这个。</summary>
+    public static void OpenPanelTimed(float sec)
+    {
+        panelOn = true;
+        panelUntil = (sec > 0f) ? (Time.unscaledTime + sec) : 0f;
+        panelNext = 0f;
+    }
+
+    /// <summary>保留给指令栏：开/关切换。</summary>
     public static void TogglePanel()
     {
-        panelOn = !panelOn;
-        panelUntil = panelOn ? (Time.unscaledTime + 10f) : 0f;
-        panelNext = 0f;
+        if (panelOn) { panelOn = false; panelUntil = 0f; panelNext = 0f; }
+        else OpenPanelTimed(10f);
     }
 
     public static float PanelAutoCloseIn
@@ -188,13 +194,15 @@ public class CiDiag : MonoBehaviour
     {
         try
         {
+            // 呼出入口只有这一个：五指按住满 3 秒。误触到五指也要按满 3 秒才出，
+            // 出来之后 10 秒自动关（不常开、不再用手势关，避免"关不掉"）。
             if (Input.touchCount >= 5)
             {
                 if (holdSince < 0f) holdSince = Time.unscaledTime;
-                else if (!holdUsed && Time.unscaledTime - holdSince >= 1f)
+                else if (!holdUsed && Time.unscaledTime - holdSince >= 3f)
                 {
                     holdUsed = true;
-                    TogglePanel();
+                    OpenPanelTimed(10f);
                 }
             }
             else
@@ -237,21 +245,6 @@ public class CiDiag : MonoBehaviour
             GUI.skin.label.fontSize = fs;
             GUI.skin.label.wordWrap = true;     // 长行自动折行，不切字也不穿框（老版就是这个行为）
 
-            // 常驻 DIAG 开关：点一下开、再点一下关
-            float bw = Mathf.Max(96f, Screen.height * 0.085f);
-            float bh = Mathf.Max(40f, Screen.height * 0.042f);
-            btnPos = new Vector2(Screen.width - bw - 8f, 8f);
-            btnSize = new Vector2(bw, bh);
-            GUI.color = panelOn ? new Color(0.10f, 0.55f, 0.36f, 0.92f) : new Color(0f, 0f, 0f, 0.55f);
-            GUI.DrawTexture(new Rect(btnPos.x, btnPos.y, bw, bh), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            GUIStyle bs = new GUIStyle(GUI.skin.label);
-            bs.wordWrap = false;
-            bs.alignment = TextAnchor.MiddleCenter;
-            bs.fontSize = Mathf.RoundToInt(bh * 0.52f);
-            GUI.Label(new Rect(btnPos.x, btnPos.y, bw, bh), "DIAG", bs);
-            GUI.skin.label.fontSize = fs;
-
             if (!panelOn) return;
 
             if (Time.unscaledTime >= panelNext)
@@ -278,29 +271,6 @@ public class CiDiag : MonoBehaviour
             for (int i = 0; i < panelLines.Length; i++) GUILayout.Label(panelLines[i]);
             GUILayout.EndArea();
             GUI.EndGroup();
-        }
-        catch { }
-    }
-
-    /// <summary>左上角 DIAG 按钮的点击判定（不依赖 EventSystem，直接读触点）。</summary>
-    private static void HandlePanelButton()
-    {
-        try
-        {
-            if (btnSize.x <= 0f) return;
-            int c = Input.touchCount;
-            float pad = Mathf.Max(6f, Screen.height * 0.012f);
-            for (int i = 0; i < c; i++)
-            {
-                Touch t = Input.GetTouch(i);
-                if (t.phase != TouchPhase.Began) continue;
-                float gx = t.position.x;
-                float gy = Screen.height - t.position.y;
-                if (gx + pad < btnPos.x || gx - pad > btnPos.x + btnSize.x) continue;
-                if (gy + pad < btnPos.y || gy - pad > btnPos.y + btnSize.y) continue;
-                SetPanel(!panelOn);   // 按钮开的常开，不自动关
-                return;
-            }
         }
         catch { }
     }
