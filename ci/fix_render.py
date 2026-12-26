@@ -533,13 +533,21 @@ def _liq_props(tex1, tex2, label1, label2, extra=""):
 # 纯水：屏幕空间水纹 + 背景倒影（背景按水纹的 rg 做 0.15 的折射扰动）
 SH_LIQ_WATER = _liq_shader(
     props=_liq_props(_LIQ_TEX1, _LIQ_TEX2, "Water Surface", "Liquid Mask"),
-    decl="            sampler2D %s;\n            sampler2D %s;\n            sampler2D _CameraSortingLayerTexture;" % (
+    decl="            sampler2D %s;\n            sampler2D %s;\n"
+         "            sampler2D _CameraSortingLayerTexture;\n"
+         "            float _CuBgOk;" % (
         _LIQ_TEX1, _LIQ_TEX2),
     frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
                 fixed4 surf = tex2D(%s, surfUV);
                 float mask = tex2D(%s, i.uv).w;
-                fixed3 bg = tex2D(_CameraSortingLayerTexture,
-                                  float2(suv.x + surf.r * 0.15, 1.1 - suv.y + surf.g * 0.15)).rgb;
+                // _CameraSortingLayerTexture 由 2D 渲染器提供；没提供时（_CuBgOk=0）退回液面色，
+                // 否则采到未绑定纹理会整片洋红噪点。
+                fixed3 bg = surf.rgb;
+                if (_CuBgOk > 0.5)
+                {
+                    bg = tex2D(_CameraSortingLayerTexture,
+                               float2(suv.x + surf.r * 0.15, 1.1 - suv.y + surf.g * 0.15)).rgb;
+                }
                 fixed3 col = lerp(surf.rgb, bg, 0.5) * i.color.rgb;
                 float a = mask * (0.65 + 0.35 * surf.b) * i.color.a;
                 if (a <= 0.002) discard;

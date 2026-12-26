@@ -123,6 +123,8 @@ public class CiDiag : MonoBehaviour
 
     private void Update()
     {
+        HandlePanelGesture();
+
         // 进图落一次盘，方便事后查启动状态（屏幕上不显示）。
         if (!booted && Time.unscaledTime > 6f)
         {
@@ -135,12 +137,206 @@ public class CiDiag : MonoBehaviour
             uiNext = Time.unscaledTime + 3f;
             try { CuUiFit.Apply(); } catch { }
             try { CuMainMenu.Install(); } catch { }
+            try
+            {
+                // 2D 渲染器没提供 _CameraSortingLayerTexture 时，让液体别去采它（未绑定纹理=洋红噪点）
+                UnityEngine.Texture cst = Shader.GetGlobalTexture("_CameraSortingLayerTexture");
+                Shader.SetGlobalFloat("_CuBgOk", (cst != null) ? 1f : 0f);
+            }
+            catch { }
             RefreshUiSnapshot();
             Dump("-");
         }
     }
 
     private static bool booted;
+
+    // ---- 五指按住 1 秒：常开诊断浮层（再按住 1 秒关闭；指令栏 `cu panel` 也能开关）----
+    private static bool panelOn;
+    private static float holdSince = -1f;
+    private static bool holdUsed;
+    private static float panelNext;
+    private static string panelText = "";
+    private static GUIStyle panelStyle;
+
+    public static bool PanelOn { get { return panelOn; } }
+
+    public static void SetPanel(bool v) { panelOn = v; panelNext = 0f; }
+
+    public static void TogglePanel() { panelOn = !panelOn; panelNext = 0f; }
+
+    private static void HandlePanelGesture()
+    {
+        try
+        {
+            if (Input.touchCount >= 5)
+            {
+                if (holdSince < 0f) holdSince = Time.unscaledTime;
+                else if (!holdUsed && Time.unscaledTime - holdSince >= 1f)
+                {
+                    holdUsed = true;
+                    TogglePanel();
+                }
+            }
+            else
+            {
+                holdSince = -1f;
+                holdUsed = false;
+            }
+        }
+        catch { }
+    }
+
+    private void OnGUI()
+    {
+        if (!panelOn) return;
+        try
+        {
+            if (Time.unscaledTime >= panelNext)
+            {
+                panelNext = Time.unscaledTime + 1f;
+                panelText = PanelBody();
+            }
+            if (panelStyle == null)
+            {
+                panelStyle = new GUIStyle(GUI.skin.label);
+                panelStyle.fontSize = Mathf.Max(12, Mathf.RoundToInt(Screen.height * 0.024f));
+                panelStyle.wordWrap = false;
+            }
+            float w = Screen.width * 0.80f;
+            float h = Screen.height * 0.34f;
+            GUI.color = new Color(0f, 0f, 0f, 0.60f);
+            GUI.DrawTexture(new Rect(6f, 6f, w, h), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(14f, 10f, w - 20f, h - 12f), panelText, panelStyle);
+        }
+        catch { }
+    }
+
+    private static string PanelBody()
+    {
+        System.Text.StringBuilder sb = new System.Text.StringBuilder();
+        sb.Append("fps=").Append(Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.smoothDeltaTime)));
+        sb.Append("  [5-finger hold 1s = close]").Append('\n');
+        try
+        {
+            string[] ls = Lines();
+            for (int i = 0; i < ls.Length; i++) sb.Append(ls[i]).Append('\n');
+            sb.Append(ShaderLine()).Append('\n');
+            sb.Append(FluidLine()).Append('\n');
+        }
+        catch { }
+        return sb.ToString();
+    }
+
+    /// <summary>画面里实际在用的 shader 清单 + 失败判定，用来定位整屏洋红是哪个 shader 画的。</summary>
+    public static string ShaderLine()
+    {
+        try
+        {
+            Renderer[] rs = Object.FindObjectsOfType<Renderer>();
+            Dictionary<string, int> counts = new Dictionary<string, int>();
+            List<string> bad = new List<string>();
+            for (int i = 0; i < rs.Length; i++)
+            {
+                Material[] ms = rs[i].sharedMaterials;
+                if (ms == null) continue;
+                for (int j = 0; j < ms.Length; j++)
+                {
+                    Material m = ms[j];
+                    if (m == null) continue;
+                    Shader sh = m.shader;
+                    string nm = (sh == null) ? "<null>" : sh.name;
+                    int c;
+                    counts.TryGetValue(nm, out c);
+                    counts[nm] = c + 1;
+                    bool ok = (sh != null) && sh.isSupported
+                        && nm.IndexOf("Error", System.StringComparison.Ordinal) < 0;
+                    if (!ok && bad.Count < 5 && !bad.Contains(nm)) bad.Add(nm);
+                }
+            }
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.Append("rnd=").Append(rs.Length).Append(" shaders=").Append(counts.Count);
+            if (bad.Count > 0) sb.Append(" BAD=").Append(string.Join(",", bad.ToArray()));
+            int shown = 0;
+            foreach (KeyValuePair<string, int> kv in counts)
+            {
+                if (shown >= 5) break;
+                sb.Append(" [").Append(kv.Key).Append(" x").Append(kv.Value).Append(']');
+                shown++;
+            }
+            return sb.ToString();
+        }
+        catch (System.Exception e) { return "sh err " + e.GetType().Name; }
+    }
+
+    /// <summary>液体/天气粒子在位与显隐计数。</summary>
+    public static string FluidLine()
+    {
+        try
+        {
+            int liq = 0, liqOn = 0, wx = 0, wxOn = 0;
+            FluidManager fm = FluidManager.main;
+            if (fm != null)
+            {
+                ParticleSystem[] ps = fm.GetComponentsInChildren<ParticleSystem>(true);
+                for (int i = 0; i < ps.Length; i++)
+                {
+                    liq++;
+                    ParticleSystemRenderer r = ps[i].GetComponent<ParticleSystemRenderer>();
+                    if (r != null && r.enabled) liqOn++;
+                }
+            }
+            ParticleSystem[] all = Object.FindObjectsOfType<ParticleSystem>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                string nm = all[i].gameObject.name;
+                if (nm.IndexOf("ain", System.StringComparison.OrdinalIgnoreCase) < 0 &&
+                    nm.IndexOf("now", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                wx++;
+                ParticleSystemRenderer r = all[i].GetComponent<ParticleSystemRenderer>();
+                if (r != null && r.enabled) wxOn++;
+            }
+            return "liq=" + liqOn + "/" + liq + " weather=" + wxOn + "/" + wx;
+        }
+        catch (System.Exception e) { return "wx err " + e.GetType().Name; }
+    }
+
+    /// <summary>液体粒子显隐：判断整屏洋红是不是液体层画的。</summary>
+    public static int SetLiquidVisible(bool on)
+    {
+        int n = 0;
+        FluidManager fm = FluidManager.main;
+        if (fm == null) return -1;
+        ParticleSystem[] ps = fm.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < ps.Length; i++)
+        {
+            ParticleSystemRenderer r = ps[i].GetComponent<ParticleSystemRenderer>();
+            if (r == null) continue;
+            r.enabled = on;
+            n++;
+        }
+        return n;
+    }
+
+    /// <summary>雨/雪粒子显隐（名字含 ain / now）。</summary>
+    public static int SetWeatherVisible(bool on)
+    {
+        int n = 0;
+        ParticleSystem[] all = Object.FindObjectsOfType<ParticleSystem>();
+        for (int i = 0; i < all.Length; i++)
+        {
+            string nm = all[i].gameObject.name;
+            if (nm.IndexOf("ain", System.StringComparison.OrdinalIgnoreCase) < 0 &&
+                nm.IndexOf("now", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+            ParticleSystemRenderer r = all[i].GetComponent<ParticleSystemRenderer>();
+            if (r == null) continue;
+            r.enabled = on;
+            n++;
+        }
+        return n;
+    }
+
 
     /// <summary>把当前这一屏诊断行追加到 persistentDataPath/cu-probe.log（时间戳 + 行）。</summary>
     /// <summary>攻击参数（挖方块 vs 打生物是两套字段：structuralDamage / damage）。</summary>
