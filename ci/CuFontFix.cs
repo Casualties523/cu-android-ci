@@ -100,6 +100,12 @@ public static class CuFontFix
         }
     }
 
+    /// <summary>运行时造出来的动态 unifont（还没造好时为 null）。给控制台这类运行时才实例化的界面用。</summary>
+    public static TMP_FontAsset Dynamic
+    {
+        get { return ready ? dyn : null; }
+    }
+
     /// <summary>把场景里所有指向导出的 unifont 的字体/兜底链换成运行时那张。</summary>
     public static void Apply()
     {

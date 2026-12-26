@@ -393,10 +393,12 @@ jobs:
       - name: 补世界尺寸兜底（反导出丢字段）
         run: python ci\fix_worldsize.py ExportedProject
 
-      - name: 补 moodle 状态图标容错 + 指令栏日志可见性
+      - name: 补 moodle 状态图标容错 + 指令栏探针 + 挖方块探针
         run: |
           python ci\fix_moodle.py ExportedProject
           python ci\fix_console.py ExportedProject
+          python ci\fix_probe.py ExportedProject
+          Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\WorldGeneration.cs -Pattern 'CI-Probe' | Measure-Object | ForEach-Object { Write-Host "dig_probe=$($_.Count)" }
           Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\MoodleManager.cs -Pattern 'CI-Moodle' | Measure-Object | ForEach-Object { Write-Host "moodle_markers=$($_.Count)" }
           Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\ConsoleScript.cs -Pattern 'CI-Console' | Measure-Object | ForEach-Object { Write-Host "console_markers=$($_.Count)" }
 

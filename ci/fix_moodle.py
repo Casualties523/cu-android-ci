@@ -145,6 +145,10 @@ def main():
 			CiDiag.NoteMoodle("body-or-world-null");
 			return;
 		}
+		// 进门的现场：alive / cutscene / 图标字典数量，配合面板 kids= 判断"为什么一个都没加"
+		CiDiag.NoteMoodleEnter("alive=" + (body.alive ? 1 : 0)
+			+ " cut=" + ((WorldGeneration.world != null && WorldGeneration.world.cutsceneActive) ? 1 : 0)
+			+ " icons=" + icons.Count + " bg=" + backgroundIcons.Length);
 """ % MARK
 
     upd_anchor = """	public void UpdateMoodles()

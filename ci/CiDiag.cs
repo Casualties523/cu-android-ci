@@ -18,10 +18,30 @@ public class CiDiag : MonoBehaviour
     private static readonly List<Entry> entries = new List<Entry>();
     private static int errCount;
     private static int warnCount;
-    // 诊断面板默认关闭。三指呼出手势已移除（误触率高），仅在需要排障时改回 true 重新出包。
+    // 诊断面板：不再用任何多指手势呼出。
+    // 多指手势在实机上只进不出（开了关不掉、还得凑够手指数量），排障本身又离不开它，
+    // 所以改成"零操作"：进图自动亮一次，之后只在值得看的事件（moodle 没加上、控制台打开、
+    // 第一次挖方块）自动亮 8 秒，同时把这些行落盘到 persistentDataPath/cu-probe.log，
+    // 拿不到截图就把文件发回来。翻页仍是点状态行，单点不受影响。
     private bool show = false;
     private float tapTime = -1f;
-    private float fourHold;
+    private float showUntil = -1f;
+    private static int probeTicks;
+    private static float probeNext;
+
+    /// <summary>让诊断面板自动亮一段时间（零操作呼出）。</summary>
+    public static void NoteAuto(string why)
+    {
+        try
+        {
+            if (inst == null) return;
+            inst.showUntil = Time.unscaledTime + 8f;
+            inst.show = true;
+            CiDiag.RefreshUiSnapshot();
+            Dump("auto:" + why);
+        }
+        catch { }
+    }
 
     /// <summary>语言包实际命中来源（Resources / APK assets / miss），由 Locale 的 CI 回退块写入。</summary>
     public static string LangSource = "?";
@@ -112,33 +132,44 @@ public class CiDiag : MonoBehaviour
 
     private void Update()
     {
-        // 排障用的诊断面板：四指同时按住 1 秒呼出/收起（三指太容易误触，改成四指）。
-        // 平时 hide，不影响正常游玩。
-        try
+        // 到点自动收起；再次触发（NoteAuto）会自动延长。
+        if (show && Time.unscaledTime >= showUntil) show = false;
+
+        // 进图后自动亮一次，让人不用做任何动作也能看到基础状态。
+        if (!booted && Time.unscaledTime > 6f)
         {
-            if (Input.touchCount >= 4)
-            {
-                fourHold += Time.unscaledDeltaTime;
-                if (fourHold > 1f)
-                {
-                    show = !show;
-                    fourHold = -999f;
-                    if (show) RefreshUiSnapshot();
-                }
-            }
-            else if (fourHold > -900f)
-            {
-                fourHold = 0f;
-            }
+            booted = true;
+            if (PlayerCamera.main != null && PlayerCamera.main.body != null) NoteAuto("boot");
         }
-        catch { }
+
         if (Time.unscaledTime >= uiNext)
         {
             uiNext = Time.unscaledTime + 3f;
             try { CuUiFit.Apply(); } catch { }
             try { CuMainMenu.Install(); } catch { }
-            if (show) RefreshUiSnapshot();
+            if (show) { RefreshUiSnapshot(); Dump("-"); }
         }
+    }
+
+    private static bool booted;
+
+    /// <summary>把当前这一屏诊断行追加到 persistentDataPath/cu-probe.log（时间戳 + 行）。</summary>
+    private static void Dump(string why)
+    {
+        try
+        {
+            if (Time.unscaledTime < probeNext) return;
+            probeNext = Time.unscaledTime + 2f;
+            probeTicks++;
+            if (probeTicks > 600) return;
+            string path = System.IO.Path.Combine(Application.persistentDataPath, "cu-probe.log");
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.Append('[').Append(System.DateTime.Now.ToString("HH:mm:ss")).Append("] ").Append(why).Append('\n');
+            sb.Append(BuildLines());
+            sb.Append("----\n");
+            System.IO.File.AppendAllText(path, sb.ToString());
+        }
+        catch { }
     }
 
 
@@ -172,10 +203,44 @@ public class CiDiag : MonoBehaviour
         catch (System.Exception e) { return "gen err " + e.GetType().Name; }
     }
 
+    // ---- 控制台（指令栏）诊断 ----
+    // 指令栏"一个字都不显示"必须分清三种情况：没实例化 / 实例化了但日志是空的 /
+    // 日志有内容但字体画不出来（字体名、图集大小、字形数量一眼能看出）。
+    public static string ConsoleReport = "-";
+
+    public static void NoteConsole(string s)
+    {
+        ConsoleReport = s;
+        NoteAuto("console");
+    }
+
+    // ---- 挖方块诊断 ----
+    // "方块显示伤害但挖不动" 只能靠这一行看：方块 id、这一击的伤害、累计伤害、方块血量。
+    // 只在头几次记，避免一直挖的时候面板反复弹。
+    public static string DigReport = "-";
+    private static int digNotes;
+
+    public static void NoteDig(int block, float dmg, float total, float hp, bool broke)
+    {
+        if (digNotes > 6) return;
+        digNotes++;
+        DigReport = "block=" + block + " hit=" + dmg.ToString("0.#")
+            + " total=" + total.ToString("0.#") + "/hp=" + hp.ToString("0.#")
+            + (broke ? " BROKE" : " hold");
+        NoteAuto("dig");
+    }
+
     // ---- moodle（左下角状态图标）诊断 ----
     // 图标链任何一处抛异常都会让"这一批"状态一个都不生成，所以这里只记最后一次原因，
     // 面板上看 moodle 一行就能判断到底是没建、建了透明，还是根本没跑到。
     public static string MoodleReport = "-";
+    /// <summary>每次 AddAllMoodles 进门的现场（alive/cutscene/图标数），只看最后一条，不算告警。</summary>
+    public static string MoodleEnter = "-";
+
+    public static void NoteMoodleEnter(string s)
+    {
+        MoodleEnter = s;
+    }
     private static int moodleIcons = -1;
     private static int moodleBgs = -1;
 
@@ -185,6 +250,7 @@ public class CiDiag : MonoBehaviour
         {
             MoodleReport = why;
             warnCount++;
+            NoteAuto("moodle:" + why);
             if (entries.Count >= 40) entries.RemoveAt(0);
             entries.Add(new Entry { msg = "[moodle] " + why, type = LogType.Warning });
         }
@@ -216,6 +282,7 @@ public class CiDiag : MonoBehaviour
                   .Append(" icons=").Append(moodleIcons)
                   .Append(" bg=").Append(moodleBgs).Append(' ');
             }
+            sb.Append("ent=").Append(MoodleEnter).Append(' ');
             sb.Append("last=").Append(MoodleReport).Append(' ');
             PlayerCamera pc = PlayerCamera.main;
             if (pc != null)
@@ -343,36 +410,59 @@ public class CiDiag : MonoBehaviour
         return "objs=" + rs.Length + " canvases=" + cs.Length + " badMat=" + bad + (badName.Length > 0 ? " (" + badName + ")" : "");
     }
 
+    private static List<string> BuildLines()
+    {
+        List<string> lines = new List<string>();
+        lines.Add("p0 " + Screen.width + "x" + Screen.height + " orient=" + Screen.orientation
+            + " fps " + Mathf.RoundToInt(1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f)));
+        lines.Add("scene " + SceneManager.GetActiveScene().name + "  err " + errCount + "  warn " + warnCount);
+        try { lines.Add(CuUiFit.ScalerReport + "   " + CuUiFit.BackdropReport); } catch { }
+        try { lines.Add(CamLine()); } catch { }
+        try { lines.Add(StatsLine()); } catch { }
+        try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
+        lines.Add("lang " + LangSource);
+        try { lines.Add(PlayerLine()); } catch { }
+        try { lines.Add(MoodleLine()); } catch { }
+        try { lines.Add("dig " + DigReport); } catch { }
+        try { lines.Add("console " + ConsoleReport); } catch { }
+        try { lines.Add(GenLine()); } catch { }
+        try { lines.Add("menu " + CuMainMenu.Report); } catch { }
+        int s0 = System.Math.Max(0, entries.Count - 3);
+        for (int i2 = s0; i2 < entries.Count; i2++)
+        {
+            Entry e = entries[i2];
+            string m = e.msg ?? "";
+            if (m.Length > 70) m = m.Substring(0, 70);
+            lines.Add("[" + e.type + "] " + m);
+        }
+        return lines;
+    }
+
+    private static Font uiFont;
+
     private void OnGUI()
     {
         if (!show) return;
         int fs = Mathf.Max(10, Mathf.RoundToInt(Screen.height / 92f));
+        // IMGUI 默认字体在 IL2CPP 包里字形表是坏的（面板上会出 "wam !§lub4" 这种乱码），
+        // 显式取引擎自带的老版 UI 字体，取不到再退回默认，至少不影响读数。
+        try
+        {
+            if (uiFont == null)
+            {
+                uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                if (uiFont == null) uiFont = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            }
+            if (uiFont != null && GUI.skin.font != uiFont) GUI.skin.font = uiFont;
+        }
+        catch { }
         GUI.skin.label.fontSize = fs;
         GUI.skin.label.wordWrap = true;
 
         List<string> lines = new List<string>();
         if (page == 0)
         {
-            lines.Add("p0 " + Screen.width + "x" + Screen.height + " orient=" + Screen.orientation
-                + " fps " + Mathf.RoundToInt(1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f)));
-            lines.Add("scene " + SceneManager.GetActiveScene().name + "  err " + errCount + "  warn " + warnCount);
-            try { lines.Add(CuUiFit.ScalerReport + "   " + CuUiFit.BackdropReport); } catch { }
-            lines.Add(CamLine());
-            lines.Add(StatsLine());
-            try { lines.Add(CuMods.Summary); } catch { lines.Add("mods: n/a"); }
-            lines.Add("lang " + LangSource);
-            lines.Add(PlayerLine());
-            lines.Add(MoodleLine());
-            lines.Add(GenLine());
-            try { lines.Add("menu " + CuMainMenu.Report); } catch { }
-            int s0 = System.Math.Max(0, entries.Count - 3);
-            for (int i2 = s0; i2 < entries.Count; i2++)
-            {
-                Entry e = entries[i2];
-                string m = e.msg ?? "";
-                if (m.Length > 70) m = m.Substring(0, 70);
-                lines.Add("[" + e.type + "] " + m);
-            }
+            lines = BuildLines();
         }
         else if (page == 1)
         {

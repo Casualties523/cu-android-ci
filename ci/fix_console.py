@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-fix_console.py —— 指令栏（Console.prefab）日志区可见性补丁。
+fix_console.py —— 指令栏（Console.prefab）可见性补丁。
 
-背景：
-  实机反馈"指令栏不显示日志和那些"。控制台是 Resources/special/Console.prefab，
-  日志区结构是 LogView(ScrollRect) > Viewport(RectMask2D) > Content > Log(TMP)。
-  logText.text 只在 UpdateLogScreen() 里整体重写一次 string.Join(logs)。
+实机反馈"指令栏不显示日志和那些"、"指令的显示也没显示出来文字"。
+控制台是 Resources/special/Console.prefab，日志区结构是
+LogView(ScrollRect) > Viewport(RectMask2D) > Content > Log(TMP)，
+里面 4 个 TMP 组件全部指向导出的 ConsoleFont（静态图集 + 源字体悬空）。
 
-这里只加两处不改变命令逻辑的补丁：
-  1) 开屏横幅：控制台 Start 完往日志里写一行 "console ready + 平台 + 分辨率 + echo/errlog 状态"。
-     作用有两个 —— 让人知道控制台确实起来了（原来没跑过命令时日志区永远是空的），
-     同时这行能不能显示本身就是"日志区到底画不画得出字"的判据。
-  2) 自动钉到最新一行：Content 在预制体里存着 3377 的旧 anchoredPosition，
-     日志变短/变长后 ScrollRect 不会自己回到可读位置，这里在每次重写日志后
-     把 verticalNormalizedPosition 拉到底（0 = 最新一行）。
-两处都带 [CI-Console] 标记，可重复执行。
+补三处，都不改命令逻辑：
+  1) 开屏横幅：Start 末尾往日志写一行 "console ready + 平台 + 分辨率 + echo/errlog"。
+     没跑过命令时日志区本来就是空的，这行既是可用性（知道控制台起来了），
+     也是判据（这行都看不见就说明是画字/裁剪的问题）。
+  2) 每次重写日志后把 ScrollRect 钉到最新一行：Content 在预制体里存着 3377 的旧位置。
+  3) 字体换成运行时动态 unifont（CuFontFix.Dynamic）：不再依赖那张悬空的 ConsoleFont 图集。
+三处都带 [CI-Console] 标记，可重复执行。
 """
 import io
 import os
@@ -39,8 +38,8 @@ BANNER_ANCHOR = """		SceneManager.activeSceneChanged += SceneChanged;
 		Time.maximumDeltaTime = 0.5f;
 	}
 """
-BANNER_INSERT = """
-		// %s 开屏横幅：没有它，没跑过命令的日志区永远是空的，分不清"没日志"还是"画不出来"
+
+BANNER_INSERT = """		// %s 开屏横幅：没跑过命令时日志区永远是空的，这行用来分辨"没日志"和"画不出来"
 		try
 		{
 			LogToConsole("<color=#7fd4ff>console ready</color>  " + Application.platform
@@ -59,10 +58,11 @@ LOG_ANCHOR = """	private void UpdateLogScreen()
 		logText.text = string.Join("\\n", logs);
 	}
 """
+
 LOG_INSERT = """	private void UpdateLogScreen()
 	{
 		logText.text = string.Join("\\n", logs);
-		// %s 预制体里 Content 存着 3377 的旧位置，重写日志后要自己钉回最新一行
+		// @MARK@ 预制体里 Content 存着 3377 的旧位置，重写日志后要自己钉回最新一行
 		try
 		{
 			ScrollRect ciSr = logRect != null ? logRect.GetComponent<ScrollRect>() : null;
@@ -75,8 +75,30 @@ LOG_INSERT = """	private void UpdateLogScreen()
 		catch (System.Exception)
 		{
 		}
+		// @MARK@ 现场：日志文本长度 + 字体名 + 图集宽 + 字形数，判断是"没内容"还是"画不出来"
+		try
+		{
+			TMPro.TMP_Text[] ciTexts = GetComponentsInChildren<TMPro.TMP_Text>(true);
+			string ciFont = "-";
+			int ciAtlas = -1;
+			int ciGlyphs = -1;
+			if (ciTexts.Length > 0 && ciTexts[0] != null && ciTexts[0].font != null)
+			{
+				ciFont = ciTexts[0].font.name;
+				if (ciTexts[0].font.atlasTexture != null) ciAtlas = ciTexts[0].font.atlasTexture.width;
+				ciGlyphs = ciTexts[0].font.characterTable != null ? ciTexts[0].font.characterTable.Count : -1;
+			}
+			int ciLen = logText != null && logText.text != null ? logText.text.Length : -1;
+			global::CiDiag.NoteConsole("texts=" + ciTexts.Length + " len=" + ciLen
+				+ " logs=" + (logs != null ? logs.Count : -1)
+				+ " font=" + ciFont + " atlas=" + ciAtlas + " glyphs=" + ciGlyphs
+				+ " act=" + (active ? 1 : 0) + " echo=" + (echo ? 1 : 0));
+		}
+		catch (System.Exception)
+		{
+		}
 	}
-""" % MARK
+""".replace("@MARK@", MARK)
 
 
 def main():
@@ -91,9 +113,7 @@ def main():
     if MARK + " 开屏横幅" not in s:
         k = s.find(BANNER_ANCHOR)
         if k >= 0:
-            k += len(BANNER_ANCHOR) - 2  # 停在 "}" 前，把插入内容放进方法体
-            # 保持方法结构：把 banner 插在 SceneManager 那几行之后、闭合括号之前
-            body_end = s.find(BANNER_ANCHOR) + BANNER_ANCHOR.rfind("}")
+            body_end = k + BANNER_ANCHOR.rfind("}")
             s = s[:body_end] + BANNER_INSERT + s[body_end:]
             n += 1
         else:
