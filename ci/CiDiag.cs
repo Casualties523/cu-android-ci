@@ -544,6 +544,28 @@ public class CiDiag : MonoBehaviour
     // 日志有内容但字体画不出来（字体名、图集大小、字形数量一眼能看出）。
     public static string ConsoleReport = "-";
 
+    // 指令栏"开一会儿自己没了"的取证：谁在关、关了第几次、最后一次是哪一秒
+    public static int ConsoleToggles = 0;
+    public static float ConsoleLastToggleT = -1f;
+    public static int ConsoleLastToggleKind = -1;
+
+    public static void NoteConsoleToggle(int kind, float t)
+    {
+        ConsoleToggles++;
+        ConsoleLastToggleT = t;
+        ConsoleLastToggleKind = kind;
+    }
+
+    public static string ConsoleToggleReport
+    {
+        get
+        {
+            if (ConsoleToggles <= 0) return "tog=0";
+            return "tog=" + ConsoleToggles + " last=" + (ConsoleLastToggleKind == 1 ? "open" : "close")
+                 + "@" + ConsoleLastToggleT.ToString("0.0") + "s";
+        }
+    }
+
     public static void NoteConsole(string s)
     {
         ConsoleReport = s;
@@ -799,7 +821,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add("dig " + DigReport + "   ent " + DigEnter); } catch { }
         try { lines.Add("atk " + AtkReport); } catch { }
         try { lines.Add("hit " + AtkHitReport); } catch { }
-        try { lines.Add("console " + ConsoleReport); } catch { }
+        try { lines.Add("console " + ConsoleReport + "   " + ConsoleToggleReport); } catch { }
         try { lines.Add("ui " + UiReport); } catch { }
         try { lines.Add(GenLine()); } catch { }
         try { lines.Add("menu " + CuMainMenu.Report); } catch { }

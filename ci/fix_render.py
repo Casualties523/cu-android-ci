@@ -559,15 +559,25 @@ _LIQ_TEX1_RAIN = "_SampleTexture2D_435d1cc1870a4957a8fd368742c119e4_Texture_1_Te
 _LIQ_TEX2_RAIN = "_SampleTexture2D_4a4e932e2304493fb47c99c2e99c25b2_Texture_1_Texture2D"
 
 SH_LIQ_RAIN = _liq_shader(
-    props=_liq_props(_LIQ_TEX1_RAIN, _LIQ_TEX2_RAIN, "Rain Surface", "Rain Mask"),
+    props=_liq_props(_LIQ_TEX1_RAIN, _LIQ_TEX2_RAIN, "Rain A", "Rain B"),
     decl="            sampler2D %s;\n            sampler2D %s;" % (_LIQ_TEX1_RAIN, _LIQ_TEX2_RAIN),
-    frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
-                fixed4 surf = tex2D(%s, surfUV);
-                float mask = tex2D(%s, i.uv).w;
-                fixed3 col = surf.rgb * i.color.rgb;
-                float a = mask * surf.a * i.color.a;
+    vert=r'''                float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.pos = mul(UNITY_MATRIX_VP, float4(wp, 1.0));
+                o.uv = v.uv;
+                o.color = v.color * _RendererColor;
+                o.screenPos = ComputeScreenPos(o.pos);
+                o.world = wp;''',
+    frag=r'''                // 原版 GLSL：两张图都按【世界坐标】取样，不是屏幕/粒子 uv —— 之前按 uv 取，
+                // 取到的位置 alpha 几乎全 0，雨就整个看不见了。
+                float2 uvA = i.world.xy * 0.02 + float2(0.0, _Time.x * 2.0);
+                float2 uvB = (i.world.xy - _WorldSpaceCameraPos.xy * 0.2) * 0.032;
+                float4 ta = tex2D(%s, uvA);
+                float4 tb = tex2D(%s, uvB);
+                fixed2 ab = lerp(ta.xw, tb.xw, tb.w);      // 亮度/透明度按 B 的 alpha 插值
+                fixed3 col = ab.x * i.color.rgb * fixed3(0.6159547, 0.4840742, 0.6731780);
+                float a = ab.y * i.color.a;
                 if (a <= 0.002) discard;
-                return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1_RAIN, _LIQ_TEX2_RAIN))
+                return fixed4(max(col, 0.0), saturate(a));''' % (_LIQ_TEX1_RAIN, _LIQ_TEX2_RAIN))
 
 # 脏水/地下水：先围绕 0.2176 压对比度（0.4 倍），再乘 0.591/0.488/0.426 的土色
 SH_LIQ_DIRT = _liq_shader(
@@ -1799,18 +1809,75 @@ SH_NEUTRAL = r'''Shader "%(NAME)s"
 '''
 
 
+SH_RAD = r'''Shader "%(NAME)s"
+{
+    // 复刻 1.0.2 安卓包 Shader Graphs/RadBackground：
+    // alpha = clamp(uv.y * 5.5, 0, 1)；颜色固定 (0.8963, 0.1878, 0.1878) 红，再乘顶点色。
+    // 之前这批被兜底成 SH_BLANK（全透明），所以辐射区一点红都看不到。
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+
+            fixed4 _Color, _RendererColor;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color * _RendererColor;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float a = clamp(i.uv.y * 5.5, 0.0, 1.0) * i.color.a;
+                if (a <= 0.0) discard;
+                fixed3 c = fixed3(0.8962694, 0.1878208, 0.1878208) * i.color.rgb;
+                return fixed4(max(c, 0.0), saturate(a));
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}'''
+
+
 def pick_template(name):
     n = name.lower()
     # 先判"完全无贴图又要铺满屏"的那批：它们的材质里一张图都没有，
     # 走任何采样模板都只会得到纯白，把整屏刷成一层淡色。
     # 名字按实机对应：雾/雪/辐射背景/屏幕扭曲/洞口遮罩/观察者/悬停滤镜，
     # 以及全部全屏后处理。
-    for kw in ("snowfall", "radbackground", "screenspacedistortion",
+    for kw in ("snowfall", "screenspacedistortion",
                "observershader", "hovershader", "blueheartpulse"):
         if kw in n:
             return "blank", SH_BLANK
     # 洞壁上的"洞"：原版是屏幕空间渐变+噪声+雨，完全不采光图，必须单独一套。
     # （曾经归到 blank，返回全透明，所以天堂模式满墙看不见洞）
+    # 辐射背景：原版就是一条 uv.y*5.5 的红渐变，别再当空壳
+    if "radbackground" in n:
+        return "rad", SH_RAD
     if "wallhole" in n:
         return "wallhole", SH_WALLHOLE
     # 这四个是 Camera 上真正执行的全屏后处理 pass（见 CuScreenPass.cs）。

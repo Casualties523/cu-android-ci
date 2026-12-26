@@ -237,6 +237,18 @@ def main():
             n += 1
         else:
             print("[fix_console] ANCHOR-MISS UpdateLogScreen()")
+    TOG_ANCHOR = "\tpublic void ToggleActiveState()\n\t{\n\t\tactive = !active;"
+    TOG_INSERT = ("\tpublic void ToggleActiveState()\n\t{\n"
+                  "\t\t// " + MARK + " 谁在关指令栏：每次切换都记一笔，面板 console 行会带 tog=N last=open/close@秒\n"
+                  "\t\ttry { global::CiDiag.NoteConsoleToggle(active ? 0 : 1, Time.unscaledTime); } catch { }\n"
+                  "\t\tactive = !active;")
+    if MARK + " 谁在关指令栏" not in s:
+        if TOG_ANCHOR in s:
+            s = s.replace(TOG_ANCHOR, TOG_INSERT, 1)
+            n += 1
+        else:
+            print("[fix_console] ANCHOR-MISS ToggleActiveState()")
+
     if CMD_MARK not in s:
         if CMD_ANCHOR in s:
             s = s.replace(CMD_ANCHOR, CMD_INSERT + CMD_ANCHOR, 1)
