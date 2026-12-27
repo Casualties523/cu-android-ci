@@ -663,7 +663,7 @@ public class CiDiag : MonoBehaviour
                     + " rg=" + ringOffset.x.ToString("0.0") + "," + ringOffset.y.ToString("0.0")
                     + " bh=" + bhCount + " pods=" + podCount) : "")
                 + " near=" + nearInfo + " stray=" + strayInfo
-                + ((ringTarget != null) ? (" trg=" + podInfo + " sq=" + sqInfo
+                + ((ringTarget != null) ? (" trg=" + podInfo + " sq=" + sqInfo + " cam=" + camInfo
                     + ((cuRingGo != null) ? (" cu=" + cuRingGo.transform.position.x.ToString("0.0")
                         + "," + cuRingGo.transform.position.y.ToString("0.0")) : " cu=-")) : "");
         }
@@ -798,6 +798,7 @@ public class CiDiag : MonoBehaviour
     static string podInfo = "-";
     static global::BlueHeart cuRingOwner;
     static string sqInfo = "-";
+    static string camInfo = "-";
 
     static Transform NearestPod(Vector3 from, float maxDist)
     {
@@ -920,6 +921,25 @@ public class CiDiag : MonoBehaviour
                     podInfo = c.x.ToString("0.0") + "," + c.y.ToString("0.0")
                         + " sz" + sz.x.ToString("0.0") + "x" + sz.y.ToString("0.0")
                         + " p" + pod.position.x.ToString("0.0") + "," + pod.position.y.ToString("0.0");
+                    // 锥体中心/自建环在屏幕上的落点：截图里直接比对"环心 vs 锥体"，不用换算。
+                    try
+                    {
+                        Camera cam = CargoCam();
+                        if (cam != null)
+                        {
+                            Vector3 sp = cam.WorldToScreenPoint(c);
+                            podInfo += " scr" + sp.x.ToString("0") + "," + sp.y.ToString("0");
+                            if (cuRingGo != null)
+                            {
+                                Vector3 sc2 = cam.WorldToScreenPoint(cuRingGo.transform.position);
+                                podInfo += " cscr" + sc2.x.ToString("0") + "," + sc2.y.ToString("0");
+                            }
+                            camInfo = cam.transform.position.x.ToString("0.0") + "," + cam.transform.position.y.ToString("0.0")
+                                + " o" + cam.orthographicSize.ToString("0.0")
+                                + " px/u" + (Screen.height / (2f * cam.orthographicSize)).ToString("0.0");
+                        }
+                    }
+                    catch { }
                     sqInfo = sq.position.x.ToString("0.0") + "," + sq.position.y.ToString("0.0")
                         + " l" + sq.localPosition.x.ToString("0.00") + "," + sq.localPosition.y.ToString("0.00");
                 }
