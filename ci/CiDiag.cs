@@ -653,7 +653,8 @@ public class CiDiag : MonoBehaviour
                 + " sr=" + sr + " light=" + li
                 + " ring=" + ring + " pod=" + pod + " blk=" + blk + " spr=" + spr
                 + " kids=" + kid + " scr=" + sc + " dist=" + d.ToString("0")
-                + " mode=" + CargoMode;
+                + " mode=" + CargoMode
+                + ((CargoMode == 5) ? (" rt=" + ringTargetName) : "");
         }
         catch (System.Exception e)
         {
@@ -751,26 +752,81 @@ public class CiDiag : MonoBehaviour
 
     // ---- 环心位置（cu cargo 5）----
     // 环是 blueheart 的子物体 Square 画的（shader 里 center = unity_ObjectToWorld[3].xyz），
-    // 所以环心 = Square 世界坐标 = 本体根节点。可视觉上的"货物"是子物体 highpowereddrillpod，
-    // 它挂在 root 上方一段距离，于是环看着不在货物上。
-    // mode 5 把 Square 顶到钻机渲染器的 bounds 中心（不是轴心，是真正的可见中心），
-    // 让环直接从那个白色锥体上散开；mode 0 还原。
+    // 所以环心 = Square 世界坐标 = 本体根节点。可视觉上的"货物"是它底下的钻机/舱体，
+    // 每张地图刷出来的"蛋"不一样（随机），挂点也不一样，所以环必须动态跟到当前这只货的视觉主体，
+    // 不能用写死的偏移量。
+    // mode 5：每次刷新/换图后重新找这只货的视觉主体（优先 id=highpowereddrillpod 的实体，
+    // 找不到就取 root 子树里可见面积最大的精灵，排除画环的 Square），把 Square 顶到它的 bounds 中心。
     static Vector3 cargoRingLocal;
     static bool cargoRingSaved;
+    static Transform ringTarget;
+    static global::BlueHeart ringOwner;
+    static string ringTargetName = "-";
+    static float ringNext;
+
+    static Transform FindCargoVisual(out string nm)
+    {
+        nm = "-";
+        global::BlueHeart bh = global::BlueHeart.main;
+        if (bh == null) return null;
+        try
+        {
+            BuildingEntity[] bes = UnityEngine.Object.FindObjectsOfType<BuildingEntity>();
+            for (int i = 0; i < bes.Length; i++)
+            {
+                BuildingEntity be = bes[i];
+                if (be == null || be.id != "highpowereddrillpod") continue;
+                if (Vector2.Distance(be.transform.position, bh.transform.position) > 80f) continue;
+                nm = "drillpod";
+                return be.transform;
+            }
+        }
+        catch { }
+        Transform best = null;
+        float bestArea = 0f;
+        try
+        {
+            SpriteRenderer[] all = bh.GetComponentsInChildren<SpriteRenderer>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                SpriteRenderer r = all[i];
+                if (r == null || !r.enabled || r.sprite == null) continue;
+                string shn = (r.sharedMaterial != null && r.sharedMaterial.shader != null)
+                    ? r.sharedMaterial.shader.name : "";
+                if (shn.IndexOf("BlueHeartPulse", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                Bounds b = r.bounds;
+                float area = b.size.x * b.size.y;
+                if (area > bestArea) { bestArea = area; best = r.transform; nm = r.gameObject.name; }
+            }
+        }
+        catch { }
+        return best;
+    }
 
     static void SyncRing()
     {
         if (CargoMode != 5) return;
         global::BlueHeart bh = global::BlueHeart.main;
         if (bh == null) return;
-        Transform tr = bh.transform;
-        Transform sq = tr.Find("Square");
+        Transform sq = bh.transform.Find("Square");
         if (sq == null) return;
+        if (!ReferenceEquals(ringOwner, bh))
+        {
+            ringOwner = bh;
+            ringTarget = null;
+            cargoRingSaved = false;   // 换图/换货了，重新记一次原始 ring 位置
+        }
         if (!cargoRingSaved) { cargoRingLocal = sq.localPosition; cargoRingSaved = true; }
-        Transform pt = tr.Find("highpowereddrillpod");
-        if (pt == null) return;
-        SpriteRenderer ps = pt.GetComponent<SpriteRenderer>();
-        Vector3 c = (ps != null) ? (Vector3)ps.bounds.center : pt.position;
+        if (ringTarget == null || Time.unscaledTime >= ringNext)
+        {
+            string nm;
+            ringTarget = FindCargoVisual(out nm);
+            ringTargetName = nm;
+            ringNext = Time.unscaledTime + 1.5f;
+        }
+        if (ringTarget == null) return;
+        SpriteRenderer ts = ringTarget.GetComponent<SpriteRenderer>();
+        Vector3 c = (ts != null) ? (Vector3)ts.bounds.center : ringTarget.position;
         sq.position = new Vector3(c.x, c.y, sq.position.z);
     }
 
