@@ -224,8 +224,61 @@ public class CiDiag : MonoBehaviour
     private static Vector2 btnPos = new Vector2(-1f, -1f);
     private static Vector2 btnSize = new Vector2(0f, 0f);
 
+    // ---- 辐射白点兜底 ----
+    // DamagePass 要是一帧都没执行（run=0），就在 IMGUI 上补一层等效白点：
+    // 稀疏亮点贴图按强度给 alpha、随机横向偏移 + 恒速下滚。shader 那边一旦跑起来
+    // （DmgPassRuns>0）这里自动让位，不会双份。
+    static Texture2D _radDot;
+    static float _radScroll;
+    public static int RadFxDrawn;
+
+    static Texture2D RadDotTex()
+    {
+        if (_radDot != null) return _radDot;
+        int n = 64;
+        Texture2D t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+        t.wrapMode = TextureWrapMode.Repeat;
+        t.filterMode = FilterMode.Point;
+        Color32[] px = new Color32[n * n];
+        for (int i = 0; i < px.Length; i++) px[i] = new Color32(255, 255, 255, 0);
+        int cnt = (n * n) / 70;
+        for (int k = 0; k < cnt; k++)
+        {
+            int x = UnityEngine.Random.Range(0, n);
+            int y = UnityEngine.Random.Range(0, n);
+            px[y * n + x] = new Color32(255, 255, 255, 255);
+        }
+        t.SetPixels32(px);
+        t.Apply();
+        _radDot = t;
+        return t;
+    }
+
+    void RadFxOnGUI()
+    {
+        try
+        {
+            if (DmgPassRuns > 0) return;
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
+            float rad = 0f;
+            try { if (PlayerCamera.main != null) rad = Mathf.Clamp01(PlayerCamera.main.irradiateIntensity); } catch { }
+            if (RadForce > rad) rad = Mathf.Clamp01(RadForce);
+            if (rad <= 0.01f) return;
+            _radScroll += Time.unscaledDeltaTime * 0.45f;
+            Texture2D tex = RadDotTex();
+            GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp01(rad * 0.85f));
+            GUI.DrawTextureWithTexCoords(new Rect(0f, 0f, Screen.width, Screen.height), tex,
+                new Rect(UnityEngine.Random.value, _radScroll, 3f, 2f));
+            GUI.color = Color.white;
+            RadFxDrawn++;
+        }
+        catch { }
+    }
+
     private void OnGUI()
     {
+        RadFxOnGUI();
+
         try
         {
             // 老版（r91 那版）就是这么画的：IMGUI 默认字体在 IL2CPP 包里字形表是坏的，
@@ -588,7 +641,7 @@ public class CiDiag : MonoBehaviour
         }
         catch { }
         return "rad irr=" + irr + " line=" + act + " amt=" + amt
-             + " run=" + ScreenPassRuns + "/" + DmgPassRuns + " force=" + RadForce.ToString("0.00")
+             + " run=" + ScreenPassRuns + "/" + DmgPassRuns + " fx=" + RadFxDrawn + " force=" + RadForce.ToString("0.00")
              + " last=" + ScreenPassLast;
     }
 
