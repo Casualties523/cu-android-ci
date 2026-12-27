@@ -586,6 +586,53 @@ public class CiDiag : MonoBehaviour
                     ring = sq.position.x.ToString("0.0") + "," + sq.position.y.ToString("0.0");
             }
             catch { }
+            // spr=：sprite 自身的图幅/轴心/贴图尺寸/ppu。反导出把 tight 包围盒或轴心改坏的，
+            // 会画在离 transform 原点很远的地方，看起来就像"环跟本体不是一个地方"。
+            string spr = "-";
+            try
+            {
+                Sprite s2 = (cargoSr != null) ? cargoSr.sprite : null;
+                if (s2 != null)
+                {
+                    spr = s2.rect.width.ToString("0") + "x" + s2.rect.height.ToString("0")
+                        + " piv" + s2.pivot.x.ToString("0.00") + "," + s2.pivot.y.ToString("0.00")
+                        + " tex" + ((s2.texture != null) ? (s2.texture.width + "x" + s2.texture.height) : "null")
+                        + " ppu" + s2.pixelsPerUnit.ToString("0");
+                }
+            }
+            catch { }
+            // pod=：货物里的高功率钻机子物体（视觉上那个白色锥体）。它挂载 root 上方一段距离，
+            // 所以"环心 vs 看起来的货物"天然有落差 —— 这条就是为了把这个落差量出来。
+            string pod = "-";
+            try
+            {
+                Transform pt = tr.Find("highpowereddrillpod");
+                if (pt != null)
+                {
+                    SpriteRenderer ps = pt.GetComponent<SpriteRenderer>();
+                    pod = pt.position.x.ToString("0.0") + "," + pt.position.y.ToString("0.0");
+                    if (ps != null)
+                        pod += " o" + (ps.enabled ? "n" : "FF") + "/" + ps.sortingLayerName + ":" + ps.sortingOrder
+                             + "/" + ((ps.sprite != null) ? ps.sprite.name : "nosprite")
+                             + "/" + ((ps.sharedMaterial != null) ? ps.sharedMaterial.shader.name : "nomat");
+                    else pod += " /nosr";
+                }
+            }
+            catch { }
+            // blk=：本体所在格的数据方块 id/血量。若这里是非 0，说明本体在数据上就是"埋在方块里"。
+            string blk = "-";
+            try
+            {
+                WorldGeneration w = WorldGeneration.world;
+                if (w != null)
+                {
+                    Vector2Int c = w.WorldToBlockPos(tr.position);
+                    ushort b = w.GetBlock(c);
+                    BlockInfo bi = w.GetBlockInfo(b);
+                    blk = b + "/" + ((bi != null) ? bi.health.ToString("0") : "?") + "@" + c.x + "," + c.y;
+                }
+            }
+            catch { }
             string sc = "-";
             float d = -1f;
             try
@@ -603,7 +650,8 @@ public class CiDiag : MonoBehaviour
             CargoReport = "pos=" + tr.position.x.ToString("0.0") + "," + tr.position.y.ToString("0.0")
                 + " scale=" + tr.localScale.x.ToString("0.00") + "," + tr.localScale.y.ToString("0.00")
                 + " sr=" + sr + " light=" + li
-                + " ring=" + ring + " kids=" + kid + " scr=" + sc + " dist=" + d.ToString("0")
+                + " ring=" + ring + " pod=" + pod + " blk=" + blk + " spr=" + spr
+                + " kids=" + kid + " scr=" + sc + " dist=" + d.ToString("0")
                 + " mode=" + CargoMode;
         }
         catch (System.Exception e)
@@ -612,15 +660,17 @@ public class CiDiag : MonoBehaviour
         }
     }
 
-    // ---- 货物本体不显示：现场 A/B 开关（cu cargo 0|1|2）----
+    // ---- 货物本体不显示：现场 A/B 开关（cu cargo 0|1|2|3）----
     // 探针已证明：渲染器开着、相机也算它可见、材质/贴图/坐标全对，可世界里就是没有。
-    // 剩下只能是"被别的东西压住"，所以做成能当场切的两种：
+    // 剩下只能是"被别的东西压住"或"这条材质链没画出来"，所以做成能当场切的几种：
     //   cu cargo 1  本体 sortingOrder 顶到 30000（被地形/石块按排序压住的话 -> 会冒出来）
     //   cu cargo 2  把 WallHole 世界背景板那批渲染器全关掉（被整屏背景板糊住的话 -> 会冒出来）
+    //   cu cargo 3  本体材质换成内置 Sprites/Default（贴图显式塞进去）—— 绕开 URP 2D 精灵那条链
     //   cu cargo 0  复原
     public static int CargoMode;
     static int cargoOrigOrder = int.MinValue;
     static string cargoOrigLayer;
+    static Material cargoOrigMat;
 
     public static string SetCargoMode(int mode)
     {
@@ -631,6 +681,7 @@ public class CiDiag : MonoBehaviour
         {
             sr.sortingOrder = cargoOrigOrder;
             if (!string.IsNullOrEmpty(cargoOrigLayer)) sr.sortingLayerName = cargoOrigLayer;
+            if (cargoOrigMat != null) sr.sharedMaterial = cargoOrigMat;
         }
         WallHoleToggle(false);
         if (sr == null) return "no cargo";
@@ -645,6 +696,18 @@ public class CiDiag : MonoBehaviour
         {
             int n = WallHoleToggle(true);
             return "wallhole hidden n=" + n;
+        }
+        if (mode == 3)
+        {
+            cargoOrigMat = sr.sharedMaterial;
+            Shader sh = Shader.Find("Sprites/Default");
+            if (sh == null) return "no Sprites/Default";
+            Material m = new Material(sh);
+            m.mainTexture = (sr.sprite != null) ? sr.sprite.texture : null;
+            m.color = Color.white;
+            sr.sharedMaterial = m;
+            sr.sortingOrder = (cargoOrigOrder != int.MinValue) ? cargoOrigOrder : sr.sortingOrder;
+            return "cargo mat=Sprites/Default tex=" + ((m.mainTexture != null) ? "yes" : "no");
         }
         return "restore";
     }
@@ -1100,7 +1163,7 @@ public class CiDiag : MonoBehaviour
         lines.Add("lang " + LangSource);
         try { lines.Add(PlayerLine()); } catch { }
         try { lines.Add(MoodleLine()); } catch { }
-        try { lines.Add("dig " + DigReport + "   ent " + DigEnter); } catch { }
+        try { lines.Add("dig " + DigReport + "   ent " + DigEnter + "   fb " + CiDig.Hits + "/" + CiDig.Misses + " " + CiDig.Last); } catch { }
         try { lines.Add("atk " + AtkReport); } catch { }
         try { lines.Add("hit " + AtkHitReport); } catch { }
         try { lines.Add("console " + ConsoleReport + "   " + ConsoleToggleReport); } catch { }

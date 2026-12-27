@@ -398,7 +398,9 @@ jobs:
           python ci\fix_moodle.py ExportedProject
           python ci\fix_console.py ExportedProject
           python ci\fix_probe.py ExportedProject
+          python ci\fix_dig.py ExportedProject
           python ci\fix_ui_bool.py ExportedProject
+          Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Body.cs -Pattern 'CI-Dig' | Measure-Object | ForEach-Object { Write-Host "dig_fallback=$($_.Count)" }
           Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\SettingsMenu.cs -Pattern 'CI-Ui' | Measure-Object | ForEach-Object { Write-Host "ui_markers=$($_.Count)" }
           Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\WorldGeneration.cs -Pattern 'CI-Probe' | Measure-Object | ForEach-Object { Write-Host "dig_probe=$($_.Count)" }
           Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\MoodleManager.cs -Pattern 'CI-Moodle' | Measure-Object | ForEach-Object { Write-Host "moodle_markers=$($_.Count)" }
