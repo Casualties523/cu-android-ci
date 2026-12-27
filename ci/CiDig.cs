@@ -13,13 +13,62 @@ public static class CiDig
     public static bool FallbackOn = true;
     public static int Hits;
     public static int Misses;
+    public static int Rerouted;
     public static string Last = "-";
 
     public static void Reset()
     {
         Hits = 0;
         Misses = 0;
+        Rerouted = 0;
         Last = "-";
+    }
+
+    // 原版挖方块是"命中点 + 朝向*0.05"直接换算格子。命中点经常正好压在两格的交界上，
+    // 0.05 的偏移并不总能跨进墙里 -> 算出来的格子是空气（block=0）。
+    // 这时伤害记到空气格上：一点血不掉，打击音还换成空气那档（听着就"声音不一样"）。
+    // DamageBlockSmart 先核对格子，空了就沿朝向继续探、再找四邻，打到真正的实心格。
+    public static void DamageBlockSmart(Vector2 hitPoint, Vector2 dir, float dmg, bool metal)
+    {
+        try
+        {
+            WorldGeneration w = WorldGeneration.world;
+            if (w == null) return;
+            Vector2Int cell = w.WorldToBlockPos(hitPoint + dir * 0.05f);
+            ushort b = w.GetBlock(cell);
+            if (b != 0)
+            {
+                w.DamageBlock(cell, dmg, true, metal);
+                Last = "cell " + cell.x + "," + cell.y + " id=" + b;
+                return;
+            }
+            for (int i = 1; i <= 3; i++)
+            {
+                float d = 0.05f + 0.25f * i;
+                Vector2Int c2 = w.WorldToBlockPos(hitPoint + dir * d);
+                ushort b2 = w.GetBlock(c2);
+                if (b2 == 0) continue;
+                Rerouted++;
+                w.DamageBlock(c2, dmg, true, metal);
+                Last = "fwd " + c2.x + "," + c2.y + " id=" + b2 + " d=" + d.ToString("0.00");
+                return;
+            }
+            int[] dxs = { 1, -1, 0, 0 };
+            int[] dys = { 0, 0, 1, -1 };
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2Int c3 = new Vector2Int(cell.x + dxs[i], cell.y + dys[i]);
+                ushort b3 = w.GetBlock(c3);
+                if (b3 == 0) continue;
+                Rerouted++;
+                w.DamageBlock(c3, dmg, true, metal);
+                Last = "near " + c3.x + "," + c3.y + " id=" + b3;
+                return;
+            }
+            Last = "air " + cell.x + "," + cell.y;
+            w.DamageBlock(cell, dmg, true, metal);
+        }
+        catch (System.Exception e) { Last = "err " + e.GetType().Name; }
     }
 
     public static RaycastHit2D[] RaycastAllOrGrid(Vector2 origin, Vector2 dir, float dist, float dmg, bool metal)

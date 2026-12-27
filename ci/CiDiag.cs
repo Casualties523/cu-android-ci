@@ -1261,7 +1261,7 @@ public class CiDiag : MonoBehaviour
         lines.Add("lang " + LangSource);
         try { lines.Add(PlayerLine()); } catch { }
         try { lines.Add(MoodleLine()); } catch { }
-        try { lines.Add("dig " + DigReport + "   ent " + DigEnter + "   fb " + CiDig.Hits + "/" + CiDig.Misses + " " + CiDig.Last); } catch { }
+        try { lines.Add("dig " + DigReport + "   ent " + DigEnter + "   fb " + CiDig.Hits + "/" + CiDig.Misses + " rr " + CiDig.Rerouted + " " + CiDig.Last); } catch { }
         try { lines.Add("atk " + AtkReport); } catch { }
         try { lines.Add("hit " + AtkHitReport); } catch { }
         try { lines.Add("console " + ConsoleReport + "   " + ConsoleToggleReport); } catch { }

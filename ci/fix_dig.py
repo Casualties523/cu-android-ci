@@ -14,6 +14,10 @@ import os
 import sys
 
 MARK = "[CI-Dig]"
+MARK2 = "[CI-Dig-Cell]"
+OLD2 = "WorldGeneration.world.DamageBlock(raycastHit2D3.point + vector * 0.05f, atk.structuralDamage * num2, hitSound: true, atk.metalMoreDamage);"
+NEW2 = ("global::CiDig.DamageBlockSmart(raycastHit2D3.point, vector, atk.structuralDamage * num2, "
+        "atk.metalMoreDamage); // " + MARK2)
 OLD = "RaycastHit2D[] array2 = Physics2D.RaycastAll(limbs[1].transform.position, vector, atk.distance);"
 NEW = ("RaycastHit2D[] array2 = global::CiDig.RaycastAllOrGrid(limbs[1].transform.position, vector, "
        "atk.distance, atk.structuralDamage * num2, atk.metalMoreDamage); // " + MARK)
@@ -26,15 +30,25 @@ def main():
         print("[fix_dig] MISS " + p)
         return 1
     s = io.open(p, "r", encoding="utf-8-sig", errors="surrogateescape").read()
-    if MARK in s:
+    n = 0
+    if MARK not in s:
+        if OLD in s:
+            s = s.replace(OLD, NEW, 1)
+            n += 1
+            print("[fix_dig] patched attack raycast")
+        else:
+            print("[fix_dig] ANCHOR-MISS raycast")
+    if MARK2 not in s:
+        if OLD2 in s:
+            s = s.replace(OLD2, NEW2, 1)
+            n += 1
+            print("[fix_dig] patched block cell resolve")
+        else:
+            print("[fix_dig] ANCHOR-MISS block cell")
+    if n:
+        io.open(p, "w", encoding="utf-8", newline="\n", errors="surrogateescape").write(s)
+    else:
         print("[fix_dig] already patched")
-        return 0
-    if OLD not in s:
-        print("[fix_dig] ANCHOR-MISS raycast")
-        return 0
-    s = s.replace(OLD, NEW, 1)
-    io.open(p, "w", encoding="utf-8", newline="\n", errors="surrogateescape").write(s)
-    print("[fix_dig] patched attack raycast")
     return 0
 
 
