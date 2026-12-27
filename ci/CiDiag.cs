@@ -124,6 +124,7 @@ public class CiDiag : MonoBehaviour
     private void Update()
     {
         HandlePanelGesture();
+        try { ScanCargo(); } catch { }
 
         // 进图落一次盘，方便事后查启动状态（屏幕上不显示）。
         if (!booted && Time.unscaledTime > 6f)
@@ -278,6 +279,7 @@ public class CiDiag : MonoBehaviour
     private void OnGUI()
     {
         RadFxOnGUI();
+        CargoFxOnGUI();
 
         try
         {
@@ -493,6 +495,158 @@ public class CiDiag : MonoBehaviour
             if (atkHits.Count == 0 || atkHits[atkHits.Count - 1] != one) atkHits.Add(one);
             while (atkHits.Count > 4) atkHits.RemoveAt(0);
             AtkHitReport = string.Join(" | ", atkHits.ToArray());
+        }
+        catch { }
+    }
+
+    // ---- 第 9 层"货物"（BlueHeart）本体不显示取证 ----
+    // 现场：波纹环出来了（环是 blueheart 的子物体 Square，scale 1000，材质 BlueHeartPulse），
+    // 但环中心是空气。本体是 blueheart 根节点上的 SpriteRenderer
+    //（材质 Sprite-Unlit-Default + Sprite/blueheart）+ Light2D(青, 3, r34)。
+    // 这一行把本体这一串的真实运行时状态打出来，判读：
+    //   sr=OFF      -> 渲染器被关掉了（游戏逻辑/裁剪）
+    //   sr=on/hid   -> 渲染器开着但相机没把它算进可见（被遮挡/裁剪）
+    //   sprite=nosprite / shader=nomat -> 引用断了
+    //   light=OFF   -> 光源也没了，说明整串挂掉，不只是画不出来
+    //   scr=x,y     -> 它被投影到屏幕哪个点，和环心对得上就说明位置没错
+    // 另外 CargoFxOnGUI 会把这支 sprite 的贴图直接画在那个屏幕点上（IMGUI 兜底），
+    // 能看见 = 贴图数据和坐标都没问题，断的是世界层那条绘制链。
+    public static string CargoReport = "-";
+    public static int CargoFxDrawn;
+    static float cargoNext;
+    static SpriteRenderer cargoSr;
+    static global::BlueHeart cargoCached;
+
+    static void ScanCargo()
+    {
+        if (Time.unscaledTime < cargoNext) return;
+        cargoNext = Time.unscaledTime + 0.4f;
+        try
+        {
+            global::BlueHeart bh = global::BlueHeart.main;
+            if (bh == null)
+            {
+                CargoReport = "none";
+                cargoSr = null;
+                cargoCached = null;
+                return;
+            }
+            if (!ReferenceEquals(cargoCached, bh))
+            {
+                cargoCached = bh;
+                cargoSr = bh.GetComponent<SpriteRenderer>();
+            }
+            Transform tr = bh.transform;
+            string sr = "null";
+            if (cargoSr != null)
+            {
+                string sh = "-";
+                try { sh = (cargoSr.sharedMaterial != null) ? cargoSr.sharedMaterial.shader.name : "nomat"; } catch { }
+                string sp = (cargoSr.sprite != null) ? cargoSr.sprite.name : "nosprite";
+                string tex = "-";
+                try { tex = (cargoSr.sprite != null && cargoSr.sprite.texture != null) ? "tex" : "notex"; } catch { }
+                sr = (cargoSr.enabled ? "on" : "OFF") + "/" + (cargoSr.isVisible ? "vis" : "hid")
+                   + " sprite=" + sp + "/" + tex + " shader=" + sh
+                   + " ord=" + cargoSr.sortingLayerName + ":" + cargoSr.sortingOrder
+                   + " a=" + cargoSr.color.a.ToString("0.00")
+                   + " size=" + cargoSr.bounds.size.x.ToString("0.0") + "x" + cargoSr.bounds.size.y.ToString("0.0")
+                   + " mat=" + ((cargoSr.sharedMaterial != null) ? cargoSr.sharedMaterial.name : "nomat");
+            }
+            string li = "-";
+            try
+            {
+                UnityEngine.Rendering.Universal.Light2D l =
+                    bh.GetComponent<UnityEngine.Rendering.Universal.Light2D>();
+                if (l != null)
+                    li = (l.enabled ? "on" : "OFF") + "/" + l.intensity.ToString("0.0")
+                       + "/r" + l.pointLightOuterRadius.ToString("0.0");
+                else li = "null";
+            }
+            catch { li = "err"; }
+            string kid = "-";
+            try
+            {
+                int n = tr.childCount;
+                for (int i = 0; i < n && i < 3; i++)
+                {
+                    Transform c = tr.GetChild(i);
+                    SpriteRenderer cs = c.GetComponent<SpriteRenderer>();
+                    if (cs == null) continue;
+                    string csh = (cs.sharedMaterial != null) ? cs.sharedMaterial.shader.name : "nomat";
+                    if (csh.Length > 22) csh = csh.Substring(csh.Length - 22);
+                    kid += (kid == "-" ? "" : " ") + c.name + ":" + (cs.enabled ? "on" : "OFF")
+                         + "/" + (cs.isVisible ? "vis" : "hid") + "/" + csh + "/" + cs.sortingOrder;
+                }
+            }
+            catch { }
+            string sc = "-";
+            float d = -1f;
+            try
+            {
+                Camera cam = CargoCam();
+                if (cam != null)
+                {
+                    Vector3 s = cam.WorldToScreenPoint(tr.position);
+                    sc = s.x.ToString("0") + "," + s.y.ToString("0") + ",z" + s.z.ToString("0");
+                }
+                if (PlayerCamera.main != null && PlayerCamera.main.body != null)
+                    d = Vector2.Distance(tr.position, PlayerCamera.main.body.transform.position);
+            }
+            catch { }
+            CargoReport = "pos=" + tr.position.x.ToString("0.0") + "," + tr.position.y.ToString("0.0")
+                + " scale=" + tr.localScale.x.ToString("0.00") + "," + tr.localScale.y.ToString("0.00")
+                + " sr=" + sr + " light=" + li
+                + " kids=" + kid + " scr=" + sc + " dist=" + d.ToString("0");
+        }
+        catch (System.Exception e)
+        {
+            CargoReport = "ERR " + e.GetType().Name;
+        }
+    }
+
+    static Camera CargoCam()
+    {
+        try
+        {
+            if (PlayerCamera.main != null)
+            {
+                Camera c = PlayerCamera.main.GetComponent<Camera>();
+                if (c != null) return c;
+            }
+        }
+        catch { }
+        return Camera.main;
+    }
+
+    // 兜底可见：把本体贴图直接画到它应该在的屏幕位置（顺手一个十字准星）。
+    void CargoFxOnGUI()
+    {
+        try
+        {
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
+            global::BlueHeart bh = global::BlueHeart.main;
+            if (bh == null || cargoSr == null || cargoSr.sprite == null) return;
+            Texture tex = cargoSr.sprite.texture;
+            if (tex == null) return;
+            Camera cam = CargoCam();
+            if (cam == null) return;
+            Vector3 w = bh.transform.position;
+            Vector3 c0 = cam.WorldToScreenPoint(w);
+            if (c0.z <= 0f) return;
+            float hw = Mathf.Max(cargoSr.bounds.size.x * 0.5f, 0.25f);
+            Vector3 c1 = cam.WorldToScreenPoint(w + new Vector3(hw, 0f, 0f));
+            float px = Mathf.Abs(c1.x - c0.x);
+            if (px < 6f) px = 6f;
+            float sy = Screen.height - c0.y;
+            if (c0.x < -400f || c0.x > Screen.width + 400f || sy < -400f || sy > Screen.height + 400f) return;
+            Rect r = new Rect(c0.x - px, sy - px, px * 2f, px * 2f);
+            GUI.color = new Color(1f, 1f, 1f, 0.95f);
+            GUI.DrawTexture(r, tex, ScaleMode.StretchToFill, true);
+            GUI.color = Color.white;
+            float m = Mathf.Max(9f, px);
+            GUI.DrawTexture(new Rect(r.center.x - m, r.center.y - 1f, m * 2f, 2f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(r.center.x - 1f, r.center.y - m, 2f, m * 2f), Texture2D.whiteTexture);
+            CargoFxDrawn++;
         }
         catch { }
     }
@@ -919,6 +1073,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add("hit " + AtkHitReport); } catch { }
         try { lines.Add("console " + ConsoleReport + "   " + ConsoleToggleReport); } catch { }
         try { lines.Add(RadLine()); } catch { }
+        try { lines.Add("cargo " + CargoReport + "  fxd=" + CargoFxDrawn); } catch { }
         try { lines.Add("ui " + UiReport); } catch { }
         try { lines.Add(GenLine()); } catch { }
         try { lines.Add("menu " + CuMainMenu.Report); } catch { }
