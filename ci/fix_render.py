@@ -1809,6 +1809,70 @@ SH_NEUTRAL = r'''Shader "%(NAME)s"
 '''
 
 
+SH_HEART = r'''Shader "%(NAME)s"
+{
+    // 复刻 1.0.2 安卓包 Shader Graphs/BlueHeartPulseShader：
+    //   环形波：以物体自身原点为圆心，半径 = _DesiredDistance（脚本按 timeSincePulsed*50 推），
+    //   环宽 = _EdgeSize，alpha = clamp(1 - |d - _DesiredDistance| / _EdgeSize, 0, 1) * _Color.a * 顶点色.a
+    //   颜色 = 顶点色.rgb * _Color.rgb
+    // 这支以前被兜底成"全透明"，所以第 11 层的蓝心只出声、不出波纹。
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _Color ("Ring Color", Color) = (0,1,1,1)
+        _DesiredDistance ("Ring Radius", Float) = 0
+        _EdgeSize ("Ring Width", Float) = 1
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t { float4 vertex : POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float4 color : COLOR; float3 world : TEXCOORD0; };
+
+            fixed4 _Color, _RendererColor;
+            float _DesiredDistance;
+            float _EdgeSize;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.pos = mul(UNITY_MATRIX_VP, float4(wp, 1.0));
+                o.color = v.color * _RendererColor;
+                o.world = wp;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float3 center = unity_ObjectToWorld[3].xyz;
+                float d = distance(i.world, center);
+                float ring = 1.0 - abs(d - _DesiredDistance) / max(_EdgeSize, 1e-4);
+                float a = max(ring, 0.0) * _Color.a * i.color.a;
+                if (a <= 0.002) discard;
+                fixed3 c = i.color.rgb * _Color.rgb;
+                return fixed4(max(c, 0.0), saturate(a));
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}'''
+
+
 SH_DAMAGE = r'''Shader "%(NAME)s"
 {
     // 复刻 1.0.2 安卓包 Shader Graphs/DamageScreen 的辐射一支：
@@ -1950,12 +2014,14 @@ def pick_template(name):
     # 名字按实机对应：雾/雪/辐射背景/屏幕扭曲/洞口遮罩/观察者/悬停滤镜，
     # 以及全部全屏后处理。
     for kw in ("snowfall", "screenspacedistortion",
-               "observershader", "hovershader", "blueheartpulse"):
+               "observershader", "hovershader"):
         if kw in n:
             return "blank", SH_BLANK
     # 洞壁上的"洞"：原版是屏幕空间渐变+噪声+雨，完全不采光图，必须单独一套。
     # （曾经归到 blank，返回全透明，所以天堂模式满墙看不见洞）
     # 辐射背景：原版就是一条 uv.y*5.5 的红渐变，别再当空壳
+    if "blueheartpulse" in n:
+        return "heart", SH_HEART
     if "radbackground" in n:
         return "rad", SH_RAD
     if "wallhole" in n:
