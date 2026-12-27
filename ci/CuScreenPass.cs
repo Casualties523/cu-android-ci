@@ -19,6 +19,10 @@ public class CuScreenPass : ScriptableRendererFeature
     public int injectionPoint = 600;
     public bool fetchColorBuffer = true;
     public int requirements = 0;
+    // 取证：这支全屏 pass 到底有没有被执行（诊断面板 dmg 行读它）
+    public static int DebugRuns = 0;
+    public static string DebugLast = "-";
+
     public Material passMaterial;
     public int passIndex = 0;
     public bool bindDepthStencilAttachment = false;
@@ -74,6 +78,7 @@ public class CuScreenPass : ScriptableRendererFeature
         public override void Execute(ScriptableRenderContext context, ref RenderingData data)
         {
             if (material == null) return;
+            global::CiDiag.ScreenPassRan(material);
 
             RTHandle source = data.cameraData.renderer.cameraColorTargetHandle;
             if (source == null) return;

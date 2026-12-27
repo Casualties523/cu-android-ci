@@ -569,7 +569,7 @@ SH_LIQ_RAIN = _liq_shader(
                 o.world = wp;''',
     frag=r'''                // 原版 GLSL：两张图都按【世界坐标】取样，不是屏幕/粒子 uv —— 之前按 uv 取，
                 // 取到的位置 alpha 几乎全 0，雨就整个看不见了。
-                float2 uvA = i.world.xy * 0.02 + float2(0.0, _Time.x * 2.0);
+                float2 uvA = i.world.xy * 0.02 + float2(0.0, _Time.x * 6.0);   // 原版是 2.0，实测太慢，按观感提到 3 倍
                 float2 uvB = (i.world.xy - _WorldSpaceCameraPos.xy * 0.2) * 0.032;
                 float4 ta = tex2D(%s, uvA);
                 float4 tb = tex2D(%s, uvB);

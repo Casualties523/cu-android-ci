@@ -157,7 +157,7 @@ CMD_INSERT = """\t\t// %s 召唤指令：多指手势全部弃用，诊断/模�
 \t\t//   cu          打印诊断（和以前弹窗里的那几行同一份内容）
 \t\t//   cu mods     开关模组面板（cu mods on / cu mods off 也可）
 \t\t//   cu dump     立刻写一份 cu-probe.log 并回显路径
-\t\tCommands.Add(new Command("cu", "CI diagnostics: cu | cu mods [on/off] | cu panel [on/off] | cu dump | cu sh | cu liq on/off | cu rain on/off", (string[] args) =>
+\t\tCommands.Add(new Command("cu", "CI diagnostics: cu | cu mods [on/off] | cu panel [on/off] | cu dump | cu sh | cu rad [0..1/off] | cu liq on/off | cu rain on/off", (string[] args) =>
 \t\t{
 \t\t\tstring ciSub = args.Length >= 2 ? args[1].ToLower() : "diag";
 \t\t\tstring ciVal = args.Length >= 3 ? args[2].ToLower() : "";
@@ -171,6 +171,17 @@ CMD_INSERT = """\t\t// %s 召唤指令：多指手势全部弃用，诊断/模�
 \t\t\tif (ciSub == "sh")
 \t\t\t{
 \t\t\t\tLogToConsole(global::CiDiag.ShaderLine());
+\t\t\t\treturn;
+\t\t\t}
+\t\t\tif (ciSub == "rad")
+\t\t\t{
+\t\t\t\t// cu rad 0.8 / cu rad off —— 直接把 _RadAmount 顶住，验证辐射白点这条链通不通
+\t\t\t\tfloat ciR = -1f;
+\t\t\t\tif (args.Length >= 3 && float.TryParse(args[2], out float ciParsed)) ciR = Mathf.Clamp01(ciParsed);
+\t\t\t\telse if (ciVal == "off" || ciVal == "0") ciR = -1f;
+\t\t\t\telse ciR = (global::CiDiag.RadForce < 0f) ? 0.8f : -1f;
+\t\t\t\tglobal::CiDiag.RadForce = ciR;
+\t\t\t\tLogToConsole("rad force " + (ciR < 0f ? "off" : ciR.ToString("0.00")));
 \t\t\t\treturn;
 \t\t\t}
 \t\t\tif (ciSub == "liq")
@@ -248,6 +259,21 @@ def main():
             n += 1
         else:
             print("[fix_console] ANCHOR-MISS ToggleActiveState()")
+
+    # [CI-Rad] PlayerCamera 每帧写 _RadAmount，这里给一个可被 cu rad 顶住的口子
+    cam_p = os.path.join(root, "Assets", "Scripts", "Assembly-CSharp", "PlayerCamera.cs")
+    if os.path.exists(cam_p):
+        cs = read(cam_p)
+        old_l = 'damagePass.SetFloat("_RadAmount", WorldGeneration.unchipped ? 0f : Mathf.Clamp01(irradiateIntensity));'
+        new_l = 'damagePass.SetFloat("_RadAmount", Mathf.Max(WorldGeneration.unchipped ? 0f : Mathf.Clamp01(irradiateIntensity), global::CiDiag.RadForce));  // [CI-Rad]'
+        if "[CI-Rad]" in cs:
+            print("[fix_console] PlayerCamera already patched")
+        elif old_l in cs:
+            write(cam_p, cs.replace(old_l, new_l, 1))
+            n += 1
+            print("[fix_console] PlayerCamera _RadAmount override patched")
+        else:
+            print("[fix_console] ANCHOR-MISS PlayerCamera _RadAmount")
 
     if CMD_MARK not in s:
         if CMD_ANCHOR in s:

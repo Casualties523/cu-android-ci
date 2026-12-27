@@ -549,6 +549,49 @@ public class CiDiag : MonoBehaviour
     public static float ConsoleLastToggleT = -1f;
     public static int ConsoleLastToggleKind = -1;
 
+    // ---- 辐射颗粒/全屏 pass 取证 ----
+    // 目标明确：搞清"靠近辐射屏幕上没有白点"到底断在哪一段：
+    //   1) RadiationLine 有没有在生效（irr=）
+    //   2) 每帧写进 DmgMat 的 _RadAmount 是多少（amt=）
+    //   3) 这支全屏 pass 到底执行过没有（run=）
+    public static int ScreenPassRuns = 0;
+    public static int DmgPassRuns = 0;
+    public static string ScreenPassLast = "-";
+
+    /// <summary>全屏 pass 真的执行时被调用一次（CuScreenPass 里挂的）。</summary>
+    public static void ScreenPassRan(Material m)
+    {
+        ScreenPassRuns++;
+        try
+        {
+            string nm = (m != null) ? m.name : "null";
+            float rad = (m != null && m.HasProperty("_RadAmount")) ? m.GetFloat("_RadAmount") : -1f;
+            ScreenPassLast = nm + " rad=" + rad.ToString("0.000");
+            if (nm.IndexOf("Dmg", System.StringComparison.OrdinalIgnoreCase) >= 0) DmgPassRuns++;
+        }
+        catch { }
+    }
+
+    /// <summary>手动把 DmgMat 的 _RadAmount 顶住（cu rad 0.6），不受玩家状态影响。</summary>
+    public static float RadForce = -1f;
+
+    public static string RadLine()
+    {
+        string irr = "-", act = "-";
+        try { irr = PlayerCamera.main.irradiateIntensity.ToString("0.000"); } catch { }
+        try { act = RadiationLine.line != null && RadiationLine.line.active ? "1" : "0"; } catch { }
+        string amt = "-";
+        try
+        {
+            if (PlayerCamera.main != null && PlayerCamera.main.damagePass != null)
+                amt = PlayerCamera.main.damagePass.GetFloat("_RadAmount").ToString("0.000");
+        }
+        catch { }
+        return "rad irr=" + irr + " line=" + act + " amt=" + amt
+             + " run=" + ScreenPassRuns + "/" + DmgPassRuns + " force=" + RadForce.ToString("0.00")
+             + " last=" + ScreenPassLast;
+    }
+
     public static void NoteConsoleToggle(int kind, float t)
     {
         ConsoleToggles++;
@@ -822,6 +865,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add("atk " + AtkReport); } catch { }
         try { lines.Add("hit " + AtkHitReport); } catch { }
         try { lines.Add("console " + ConsoleReport + "   " + ConsoleToggleReport); } catch { }
+        try { lines.Add(RadLine()); } catch { }
         try { lines.Add("ui " + UiReport); } catch { }
         try { lines.Add(GenLine()); } catch { }
         try { lines.Add("menu " + CuMainMenu.Report); } catch { }
