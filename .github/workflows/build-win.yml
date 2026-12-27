@@ -256,7 +256,7 @@ jobs:
             Set-Content -Path out\url.txt -Value $url -NoNewline
 
             $got = $false
-            for ($i = 1; $i -le 240; $i++) {
+            for ($i = 1; $i -le 600; $i++) {   # 50 分钟窗口：手机端不可能 24 小时盯，链接在 signin 分支实时可取
               $a = CliRun @('license','activate','--personal','--accept-eula','--no-banner','--color','never') 40
               if ($a -match 'Personal') {
                 Write-Host "LICENSE_OK rot=$rot polls=$i"
