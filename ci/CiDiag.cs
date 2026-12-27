@@ -659,13 +659,13 @@ public class CiDiag : MonoBehaviour
                 + " ring=" + ring + " pod=" + pod + " blk=" + blk + " spr=" + spr
                 + " kids=" + kid + " scr=" + sc + " dist=" + d.ToString("0")
                 + " mode=" + CargoMode
-                + ((CargoMode == 5 || CargoMode == 6) ? (" rt=" + ringTargetName + " cont=" + ringTopName
+                + ((CargoMode >= 5) ? (" rt=" + ringTargetName + " cont=" + ringTopName
                     + " rg=" + ringOffset.x.ToString("0.0") + "," + ringOffset.y.ToString("0.0")
                     + " bh=" + bhCount + " pods=" + podCount) : "")
                 + " near=" + nearInfo + " stray=" + strayInfo
-                + ((ringTarget != null) ? (" trg=" + podInfo + " sq=" + sqInfo + " cam=" + camInfo
-                    + ((cuRingGo != null) ? (" cu=" + cuRingGo.transform.position.x.ToString("0.0")
-                        + "," + cuRingGo.transform.position.y.ToString("0.0")) : " cu=-")) : "");
+                + ((CargoMode >= 5) ? (" anch=" + anchInfo + " trg=" + podInfo
+                    + " sq=" + sqInfo + " tels=" + telsInfo + " ply=" + plyInfo + " cam=" + camInfo) : "")
+                + " rings=" + ringsInfo + " cams=" + camsInfo;
         }
         catch (System.Exception e)
         {
@@ -699,7 +699,7 @@ public class CiDiag : MonoBehaviour
             if (cargoOrigMat != null) sr.sharedMaterial = cargoOrigMat;
         }
         WallHoleToggle(false);
-        if (mode != 5 && cargoRingSaved)
+        if (mode != 5 && sqSaved)
         {
             try
             {
@@ -708,19 +708,20 @@ public class CiDiag : MonoBehaviour
                 {
                     if (all[i] == null) continue;
                     Transform sq = all[i].transform.Find("Square");
-                    if (sq != null) sq.localPosition = cargoRingLocal;
-                    SpriteRenderer rs = (sq != null) ? sq.GetComponent<SpriteRenderer>() : null;
-                    if (rs != null) rs.enabled = true;
+                    if (sq != null) { sq.localPosition = sqLocal0; SpriteRenderer rs = sq.GetComponent<SpriteRenderer>(); if (rs != null) rs.enabled = true; }
                 }
-                if (cuRingGo != null) { UnityEngine.Object.Destroy(cuRingGo); cuRingGo = null; cuRingSr = null; cuRingMat = null; }
-                cargoRingSaved = false;
+                for (int i = 0; i < ringHid.Count; i++) if (ringHid[i] != null) ringHid[i].enabled = true;
+                ringHid.Clear();
+                ringNudge = Vector3.zero;
+                sqSaved = false;
+                CargoAnchor = 1;
             }
             catch { }
         }
-        if (mode == 5 || mode == 6)
+        if (mode == 5 || mode == 6 || mode == 7)
         {
             SyncRing();
-            return (mode == 6) ? "test ring r=6" : "ring->pod";
+            return (mode == 6) ? "ring@heart(orig)" : (mode == 7 ? "ring->visible" : "ring->pod");
         }
         if (sr == null) return "no cargo";
         if (mode == 1)
@@ -771,17 +772,20 @@ public class CiDiag : MonoBehaviour
     }
 
     // ---- 环心位置（cu cargo 5 / 默认开）----
-    // 静态溯源到的结构真相（GenerateEntityAtPos 只实例化 prefab 的"直接子物体"）：
-    //   Resources/structures/BlueHeartCont 下面两只直接子物体各自被单独刷出来 ——
-    //     DOSPAWN              本地 (-0.02,-0.17)：带 SpriteRenderer(蓝心) + Light2D + BlueHeart 脚本 + Square(画环, scale 1000) + Tesla
-    //     highpowereddrillpod  本地 (-1.76, 17.58)：视觉上那个白色锥体
-    //   两者在运行时是"场景里平级的两只物体"，相距 17.66 单位，谁的 parent 都不是对方。
-    //   所以环心只能按"离这只货最近的钻机"去认，永远不能写死偏移。
-    // 另外 BlueHeart 是 MonoBehaviour + 名字 DOSPAWN，既不是 BuildingEntity 也不是 Item，
-    // 换图 Clear() 清不掉它 —— 反复进第 9 层会留下"上一张图的蓝心"，它的环照样在世界里画，
-    // 看上去就是"波纹在空地上散开/围着玩家"。这里把非 main 且附近没有钻机的残留环关掉。
-    static Vector3 cargoRingLocal;
-    static bool cargoRingSaved;
+    // 已确认的结构（静态溯源 + 实机面板读数一致）：
+    //   WorldGeneration.GenerateEntityAtPos 只遍历 prefab 的直接子物体，各 Instantiate 到 pos+localPosition，
+    //   于是 BlueHeartCont 里的 DOSPAWN（蓝心本体，带 Square 那只画环的）和 highpowereddrillpod（白锥包裹）
+    //   在运行时是两只平级物体，相距 17.66 —— 这就是"环和货被拆成两个东西"的根。
+    // 环心恒等于 Square 的世界原点（shader 里 center = unity_ObjectToWorld[3].xyz，与原版 GLSL 一致），
+    // 所以"环不压在货上"= Square 的原点跟货的可见中心差一截。
+    // 处理原则：
+    //   · 只写 Square 的 localPosition（环是子物体，跟着走），蓝心本体一概不挪 —— 挪本体会连带改对话距离/光照。
+    //   · 货的位置运行时认，不写死坐标：种子换了也照样跟。
+    //     A 最近的 highpowereddrillpod 且它的精灵是显示状态 -> 用它的 bounds.center
+    //     B 否则蓝心自己的精灵显示着 -> 用它的 bounds.center
+    //     C 都不可见 -> 环留在蓝心原点（原版行为）
+    //   · cu ring dx dy 现场微调并打印数值。
+    public static int CargoAnchor = 1;   // 1 自动跟货（默认） / 0 环留在蓝心原点
     static Transform ringTarget;
     static string ringTargetName = "-";
     static string ringTopName = "-";
@@ -789,16 +793,19 @@ public class CiDiag : MonoBehaviour
     static int bhCount, podCount;
     static string nearInfo = "-";
     static string strayInfo = "-";
-    static readonly System.Collections.Generic.List<SpriteRenderer> ringHid = new System.Collections.Generic.List<SpriteRenderer>();
-    // 自建环：把环画在我们自己建的物体上（位置由我们每帧写），
-    // 原件 Square 就此关掉。这样"环心在哪"不再依赖 prefab 里那颗 Square 的父链。
-    static GameObject cuRingGo;
-    static SpriteRenderer cuRingSr;
-    static Material cuRingMat;
     static string podInfo = "-";
-    static global::BlueHeart cuRingOwner;
-    static string sqInfo = "-";
     static string camInfo = "-";
+    static string sqInfo = "-";
+    static string telsInfo = "-";
+    static string plyInfo = "-";
+    static string ringsInfo = "-";
+    static string camsInfo = "-";
+    static string anchInfo = "heart";
+    static Vector3 sqLocal0 = new Vector3(float.MaxValue, 0f, 0f);
+    static bool sqSaved;
+    static Vector3 ringNudge;
+    static readonly System.Collections.Generic.List<SpriteRenderer> ringHid =
+        new System.Collections.Generic.List<SpriteRenderer>();
 
     static Transform NearestPod(Vector3 from, float maxDist)
     {
@@ -806,10 +813,10 @@ public class CiDiag : MonoBehaviour
         float bd = maxDist;
         try
         {
-            BuildingEntity[] bes = UnityEngine.Object.FindObjectsOfType<BuildingEntity>();
+            global::BuildingEntity[] bes = UnityEngine.Object.FindObjectsOfType<global::BuildingEntity>();
             for (int i = 0; i < bes.Length; i++)
             {
-                BuildingEntity be = bes[i];
+                global::BuildingEntity be = bes[i];
                 if (be == null || be.id != "highpowereddrillpod") continue;
                 float d = Vector2.Distance(be.transform.position, from);
                 if (d < bd) { bd = d; best = be.transform; }
@@ -817,7 +824,6 @@ public class CiDiag : MonoBehaviour
         }
         catch { }
         if (best != null) return best;
-        // 有的地图钻机不是 BuildingEntity，按名字扫精灵兜底。
         try
         {
             SpriteRenderer[] all = UnityEngine.Object.FindObjectsOfType<SpriteRenderer>();
@@ -834,168 +840,199 @@ public class CiDiag : MonoBehaviour
         return best;
     }
 
-    static void EnsureCuRing(SpriteRenderer src)
+    // cu ring dx dy —— 把环往前推一点（累计），打印推完的 local/world/累计值
+    public static string NudgeRing(float dx, float dy)
     {
-        if (cuRingGo != null && cuRingSr != null) return;
-        if (src == null || src.sprite == null || src.sharedMaterial == null) return;
-        cuRingGo = new GameObject("CuRing");
-        cuRingSr = cuRingGo.AddComponent<SpriteRenderer>();
-        cuRingSr.sprite = src.sprite;
-        cuRingSr.sharedMaterial = new Material(src.sharedMaterial);
-        cuRingMat = cuRingSr.sharedMaterial;
-        cuRingSr.sortingLayerName = src.sortingLayerName;
-        cuRingSr.sortingOrder = src.sortingOrder;
-        Vector3 ls = src.transform.lossyScale;
-        cuRingGo.transform.localScale = new Vector3(ls.x, ls.y, 1f);
-    }
-
-    static void CopyRingFx(Material srcMat)
-    {
-        if (srcMat == null || cuRingMat == null) return;
-        cuRingMat.SetFloat("_DesiredDistance", srcMat.GetFloat("_DesiredDistance"));
-        cuRingMat.SetFloat("_EdgeSize", srcMat.GetFloat("_EdgeSize"));
-        cuRingMat.SetColor("_Color", srcMat.GetColor("_Color"));
-        if (CargoMode == 6)
-        {
-            // 测试环：半径固定 6、宽 0.6、全不透明，只为肉眼校验"环心 = 货物"
-            cuRingMat.SetFloat("_DesiredDistance", 6f);
-            cuRingMat.SetFloat("_EdgeSize", 0.6f);
-            cuRingMat.SetColor("_Color", new Color(0f, 1f, 1f, 1f));
-        }
+        global::BlueHeart bh = global::BlueHeart.main;
+        if (bh == null) return "no cargo";
+        Transform sq = bh.transform.Find("Square");
+        if (sq == null) return "no square";
+        ringNudge += new Vector3(dx, dy, 0f);
+        return "nudge=" + ringNudge.x.ToString("0.0") + "," + ringNudge.y.ToString("0.0")
+            + " square local=" + sq.localPosition.x.ToString("0.00") + "," + sq.localPosition.y.ToString("0.00")
+            + " world=" + sq.position.x.ToString("0.0") + "," + sq.position.y.ToString("0.0");
     }
 
     static void SyncRing()
     {
-        if (CargoMode != 5 && CargoMode != 6) return;
-        global::BlueHeart[] bhs;
-        try { bhs = UnityEngine.Object.FindObjectsOfType<global::BlueHeart>(); }
-        catch { return; }
-        if (bhs == null || bhs.Length == 0) return;
+        if (CargoMode != 5 && CargoMode != 6 && CargoMode != 7) return;
+        // 5 = 环顶到钻机(永远)  6 = 环留在蓝心原点(原版对照)  7 = 只跟"看得见"的那只
+        CargoAnchor = (CargoMode == 6) ? 0 : (CargoMode == 7 ? 1 : 2);
         global::BlueHeart m = global::BlueHeart.main;
-        // 换图/换货/结局销毁后，自建环要跟着一起走，不能留一条孤环在世界里。
-        if (cuRingGo != null && (m == null || !ReferenceEquals(cuRingOwner, m)))
-        {
-            UnityEngine.Object.Destroy(cuRingGo);
-            cuRingGo = null; cuRingSr = null; cuRingMat = null; cuRingOwner = null;
-        }
-        bhCount = bhs.Length;
+        if (m == null) return;
+        try { bhCount = UnityEngine.Object.FindObjectsOfType<global::BlueHeart>().Length; } catch { }
+
+        Transform sq = m.transform.Find("Square");
+        if (sq != null && !sqSaved) { sqLocal0 = sq.localPosition; sqSaved = true; }
+        if (sq == null) return;
+
+        // ---- 认货：A 钻机(可见) -> B 蓝心自己(可见) -> C 蓝心原点 ----
+        Vector3 anchor = m.transform.position;
+        anchInfo = "heart";
+        ringTarget = null;
         podCount = 0;
-        System.Text.StringBuilder stray = new System.Text.StringBuilder();
-        for (int i = 0; i < bhs.Length; i++)
+        Transform pod = NearestPod(m.transform.position, 40f);
+        SpriteRenderer ts = (pod != null) ? pod.GetComponent<SpriteRenderer>() : null;
+        if (pod != null) podCount = 1;
+        SpriteRenderer selfSr = m.GetComponent<SpriteRenderer>();
+        if (CargoAnchor >= 1)
         {
-            global::BlueHeart bh = bhs[i];
-            if (bh == null) continue;
-            Transform sq = bh.transform.Find("Square");
-            if (sq == null) continue;
-            if (!cargoRingSaved) { cargoRingLocal = sq.localPosition; cargoRingSaved = true; }
-            bool isMain = ReferenceEquals(bh, m);
-            Transform pod = NearestPod(bh.transform.position, 30f);
-            if (pod != null)
+            if (ts != null && ts.sprite != null && (CargoAnchor == 2 || ts.enabled))
             {
-                podCount++;
-                SpriteRenderer ts = pod.GetComponent<SpriteRenderer>();
-                bool hasSprite = (ts != null && ts.sprite != null);
-                Vector3 c = hasSprite ? (Vector3)ts.bounds.center
-                                      : pod.position + new Vector3(-1.76f, 17.58f, 0f);
-                if (isMain)
-                {
-                    SpriteRenderer src = sq.GetComponent<SpriteRenderer>();
-                    EnsureCuRing(src);
-                    if (cuRingGo != null) cuRingOwner = m;
-                    if (cuRingGo != null)
-                    {
-                        cuRingGo.transform.position = new Vector3(c.x, c.y, 0f);
-                        CopyRingFx(src != null ? src.sharedMaterial : null);
-                        if (src != null && src.enabled) src.enabled = false;
-                    }
-                    else
-                    {
-                        // 自建环没建起来（sprite/材质缺失）→ 退回去挪原件
-                        sq.position = new Vector3(c.x, c.y, sq.position.z);
-                    }
-                    ringTarget = pod;
-                    ringTargetName = pod.name;
-                    ringTopName = (pod.transform.parent != null) ? pod.transform.parent.name : "-";
-                    ringOffset = c - bh.transform.position;
-                    Vector3 sz = hasSprite ? (Vector3)ts.bounds.size : Vector3.zero;
-                    podInfo = c.x.ToString("0.0") + "," + c.y.ToString("0.0")
-                        + " sz" + sz.x.ToString("0.0") + "x" + sz.y.ToString("0.0")
-                        + " p" + pod.position.x.ToString("0.0") + "," + pod.position.y.ToString("0.0");
-                    // 锥体中心/自建环在屏幕上的落点：截图里直接比对"环心 vs 锥体"，不用换算。
-                    try
-                    {
-                        Camera cam = CargoCam();
-                        if (cam != null)
-                        {
-                            Vector3 sp = cam.WorldToScreenPoint(c);
-                            podInfo += " scr" + sp.x.ToString("0") + "," + sp.y.ToString("0");
-                            if (cuRingGo != null)
-                            {
-                                Vector3 sc2 = cam.WorldToScreenPoint(cuRingGo.transform.position);
-                                podInfo += " cscr" + sc2.x.ToString("0") + "," + sc2.y.ToString("0");
-                            }
-                            camInfo = cam.transform.position.x.ToString("0.0") + "," + cam.transform.position.y.ToString("0.0")
-                                + " o" + cam.orthographicSize.ToString("0.0")
-                                + " px/u" + (Screen.height / (2f * cam.orthographicSize)).ToString("0.0");
-                        }
-                    }
-                    catch { }
-                    sqInfo = sq.position.x.ToString("0.0") + "," + sq.position.y.ToString("0.0")
-                        + " l" + sq.localPosition.x.ToString("0.00") + "," + sq.localPosition.y.ToString("0.00");
-                }
-                else
-                {
-                    SpriteRenderer rs = sq.GetComponent<SpriteRenderer>();
-                    if (rs != null && rs.enabled) { rs.enabled = false; ringHid.Add(rs); }
-                    if (stray.Length < 90)
-                        stray.Append((stray.Length == 0 ? "" : " ")
-                            + bh.transform.position.x.ToString("0") + "," + bh.transform.position.y.ToString("0") + "(pod)");
-                }
+                anchor = ts.bounds.center; ringTarget = pod; anchInfo = "pod"; ringTargetName = pod.name;
+                ringTopName = (pod.transform.parent != null) ? pod.transform.parent.name : "-";
+                podInfo = anchor.x.ToString("0.0") + "," + anchor.y.ToString("0.0")
+                    + " sz" + ts.bounds.size.x.ToString("0.0") + "x" + ts.bounds.size.y.ToString("0.0");
             }
-            else if (!isMain)
+            else if (selfSr != null && selfSr.enabled && selfSr.sprite != null)
             {
-                // 残留蓝心：附近没有钻机，它跟当前这层没关系，环关掉（可 cu cargo 0 复原）。
-                SpriteRenderer rs = sq.GetComponent<SpriteRenderer>();
+                anchor = selfSr.bounds.center; ringTarget = m.transform; anchInfo = "self";
+                ringTargetName = m.name; ringTopName = "-";
+                podInfo = anchor.x.ToString("0.0") + "," + anchor.y.ToString("0.0")
+                    + " sz" + selfSr.bounds.size.x.ToString("0.0") + "x" + selfSr.bounds.size.y.ToString("0.0")
+                    + " (pod " + (ts != null ? ((ts.enabled ? "on" : "off") + "/" + (ts.sprite != null ? "spr" : "nospr")) : "none") + ")";
+            }
+            else
+            {
+                anchInfo = "heart";
+                podInfo = "-";
+                ringTargetName = "-"; ringTopName = "-";
+            }
+        }
+        else
+        {
+            podInfo = "-"; ringTargetName = "-"; ringTopName = "-";
+        }
+
+        Vector3 loc = m.transform.InverseTransformPoint(anchor) + ringNudge;
+        sq.localPosition = new Vector3(loc.x, loc.y, sqLocal0.z);
+        SpriteRenderer sqRs = sq.GetComponent<SpriteRenderer>();
+        if (sqRs != null && !sqRs.enabled) sqRs.enabled = true;
+        ringOffset = anchor - m.transform.position;
+
+        // 环心实测（Square 世界原点）与它的可见包围盒
+        try
+        {
+            SpriteRenderer rsq = sq.GetComponent<SpriteRenderer>();
+            string bx = "nospr";
+            if (rsq != null && rsq.sprite != null)
+            {
+                Bounds bb = rsq.bounds;
+                bx = bb.center.x.ToString("0.0") + "," + bb.center.y.ToString("0.0")
+                    + " sz" + bb.size.x.ToString("0") + "x" + bb.size.y.ToString("0");
+            }
+            sqInfo = "loc" + sq.localPosition.x.ToString("0.0") + "," + sq.localPosition.y.ToString("0.0")
+                + " w" + sq.position.x.ToString("0.0") + "," + sq.position.y.ToString("0.0") + " bnd" + bx;
+        }
+        catch { }
+        try
+        {
+            Transform tl = m.transform.Find("Tesla");
+            telsInfo = (tl != null) ? (tl.position.x.ToString("0.0") + "," + tl.position.y.ToString("0.0")) : "none";
+        }
+        catch { }
+        try
+        {
+            if (PlayerCamera.main != null && PlayerCamera.main.body != null)
+                plyInfo = PlayerCamera.main.body.transform.position.x.ToString("0.0") + ","
+                    + PlayerCamera.main.body.transform.position.y.ToString("0.0");
+        }
+        catch { }
+        // cam=：真正在渲染的那台（PlayerCamera 上的 Camera），screen 换算必须用它
+        try
+        {
+            Camera cam = CargoCam();
+            if (cam != null)
+            {
+                Vector3 sh = cam.WorldToScreenPoint(sq.position);
+                camInfo = cam.name + "@" + cam.transform.position.x.ToString("0.0") + "," + cam.transform.position.y.ToString("0.0")
+                    + " o" + cam.orthographicSize.ToString("0.0")
+                    + " px/u" + (Screen.height / (2f * cam.orthographicSize)).ToString("0.0")
+                    + " ringScr=" + sh.x.ToString("0") + "," + sh.y.ToString("0");
+            }
+        }
+        catch { }
+        // rings=：场上还有几支同 shader 的环（多出来的是换图残留，会乱画）
+        try
+        {
+            SpriteRenderer[] all2 = UnityEngine.Object.FindObjectsOfType<SpriteRenderer>();
+            int rn = 0; System.Text.StringBuilder sb2 = new System.Text.StringBuilder();
+            for (int i = 0; i < all2.Length; i++)
+            {
+                SpriteRenderer r = all2[i];
+                if (r == null || r.sharedMaterial == null || r.sharedMaterial.shader == null) continue;
+                if (r.sharedMaterial.shader.name.IndexOf("Pulse", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                rn++;
+                if (rn <= 4 && sb2.Length < 110)
+                    sb2.Append((sb2.Length == 0 ? "" : " ") + r.gameObject.name
+                        + "@" + r.transform.position.x.ToString("0") + "," + r.transform.position.y.ToString("0")
+                        + (r.enabled ? "" : "(OFF)"));
+            }
+            ringsInfo = rn + " " + sb2.ToString();
+        }
+        catch { }
+        // cams=：所有相机（找真正渲染的那台）
+        try
+        {
+            Camera[] cs = Camera.allCameras;
+            System.Text.StringBuilder sb3 = new System.Text.StringBuilder();
+            for (int i = 0; i < cs.Length && i < 4; i++)
+            {
+                Camera cc = cs[i];
+                if (cc == null) continue;
+                sb3.Append((sb3.Length == 0 ? "" : " ") + cc.name
+                    + "@" + cc.transform.position.x.ToString("0") + "," + cc.transform.position.y.ToString("0")
+                    + ":o" + cc.orthographicSize.ToString("0") + ":d" + cc.depth.ToString("0")
+                    + (cc.enabled ? "" : "(OFF)") + (cc.targetTexture != null ? "(RT)" : ""));
+            }
+            camsInfo = (sb3.Length > 0) ? sb3.ToString() : "none";
+        }
+        catch { }
+
+        // 残留蓝心（换图没被 Clear 清掉的老实例）：它的环关掉
+        try
+        {
+            global::BlueHeart[] all = UnityEngine.Object.FindObjectsOfType<global::BlueHeart>();
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] == null || ReferenceEquals(all[i], m)) continue;
+                Transform sq2 = all[i].transform.Find("Square");
+                SpriteRenderer rs = (sq2 != null) ? sq2.GetComponent<SpriteRenderer>() : null;
                 if (rs != null && rs.enabled) { rs.enabled = false; ringHid.Add(rs); }
-                if (stray.Length < 90)
-                    stray.Append((stray.Length == 0 ? "" : " ")
-                        + bh.transform.position.x.ToString("0") + "," + bh.transform.position.y.ToString("0")
-                        + (rs != null && !rs.enabled ? "(hid)" : ""));
+                if (sb.Length < 90)
+                    sb.Append((sb.Length == 0 ? "" : " ") + all[i].transform.position.x.ToString("0")
+                        + "," + all[i].transform.position.y.ToString("0") + (rs != null ? "(hid)" : ""));
             }
+            strayInfo = (sb.Length > 0) ? sb.ToString() : "-";
         }
-        strayInfo = (stray.Length > 0) ? stray.ToString() : "-";
-        // near=：把 main 旁边 60 单位内最大的几块精灵列出来，用来确认"锥体"到底叫什么。
-        if (m != null)
+        catch { }
+
+        // near=：蓝心旁边 60 单位内最大的三块精灵（盯"货到底是什么东西"）
+        try
         {
-            try
+            SpriteRenderer[] all = UnityEngine.Object.FindObjectsOfType<SpriteRenderer>();
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            float[] areas = new float[3]; string[] txt = new string[3];
+            for (int i = 0; i < all.Length; i++)
             {
-                SpriteRenderer[] all = UnityEngine.Object.FindObjectsOfType<SpriteRenderer>();
-                System.Text.StringBuilder sb = new System.Text.StringBuilder();
-                int shown = 0;
-                float[] areas = new float[3];
-                string[] txt = new string[3];
-                for (int i = 0; i < all.Length; i++)
-                {
-                    SpriteRenderer r = all[i];
-                    if (r == null || !r.enabled || r.sprite == null) continue;
-                    Bounds b = r.bounds;
-                    if (Vector2.Distance(b.center, m.transform.position) > 60f) continue;
-                    float area = b.size.x * b.size.y;
-                    if (area < 4f) continue;
-                    string shn = (r.sharedMaterial != null && r.sharedMaterial.shader != null) ? r.sharedMaterial.shader.name : "";
-                    string t = r.gameObject.name + "/" + ((shn.Length > 12) ? shn.Substring(shn.Length - 12) : shn)
-                        + "@" + b.center.x.ToString("0.0") + "," + b.center.y.ToString("0.0")
-                        + " sz" + b.size.x.ToString("0.0") + "x" + b.size.y.ToString("0.0");
-                    for (int k = 0; k < 3; k++)
-                    {
-                        if (area > areas[k]) { areas[k] = area; txt[k] = t; shown++; break; }
-                    }
-                }
-                for (int k = 0; k < 3; k++) if (txt[k] != null) sb.Append((sb.Length == 0 ? "" : " | ") + txt[k]);
-                if (sb.Length > 0) nearInfo = sb.ToString();
+                SpriteRenderer r = all[i];
+                if (r == null || !r.enabled || r.sprite == null) continue;
+                Bounds b = r.bounds;
+                if (Vector2.Distance(b.center, m.transform.position) > 60f) continue;
+                float area = b.size.x * b.size.y;
+                if (area < 4f) continue;
+                string shn = (r.sharedMaterial != null && r.sharedMaterial.shader != null) ? r.sharedMaterial.shader.name : "";
+                string t = r.gameObject.name + "/" + ((shn.Length > 12) ? shn.Substring(shn.Length - 12) : shn)
+                    + "@" + b.center.x.ToString("0.0") + "," + b.center.y.ToString("0.0")
+                    + " sz" + b.size.x.ToString("0.0") + "x" + b.size.y.ToString("0.0");
+                for (int k = 0; k < 3; k++)
+                    if (area > areas[k]) { areas[k] = area; txt[k] = t; break; }
             }
-            catch { }
+            for (int k = 0; k < 3; k++) if (txt[k] != null) sb.Append((sb.Length == 0 ? "" : " | ") + txt[k]);
+            if (sb.Length > 0) nearInfo = sb.ToString();
         }
+        catch { }
     }
 
     static Camera CargoCam()
