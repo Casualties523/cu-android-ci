@@ -157,7 +157,7 @@ CMD_INSERT = """\t\t// %s 召唤指令：多指手势全部弃用，诊断/模�
 \t\t//   cu          打印诊断（和以前弹窗里的那几行同一份内容）
 \t\t//   cu mods     开关模组面板（cu mods on / cu mods off 也可）
 \t\t//   cu dump     立刻写一份 cu-probe.log 并回显路径
-\t\tCommands.Add(new Command("cu", "CI diagnostics: cu | cu mods [on/off] | cu panel [on/off] | cu dump | cu sh | cu rad [0..1/off] | cu liq on/off | cu rain on/off | cu cargo 0/1/2/3/5", (string[] args) =>
+\t\tCommands.Add(new Command("cu", "CI diagnostics: cu | cu mods [on/off] | cu panel [on/off] | cu dump | cu sh | cu rad [0..1/off] | cu liq on/off | cu rain on/off | cu cargo 0/1/2/3/5（5 已默认开启：环心自动跟货）", (string[] args) =>
 \t\t{
 \t\t\tstring ciSub = args.Length >= 2 ? args[1].ToLower() : "diag";
 \t\t\tstring ciVal = args.Length >= 3 ? args[2].ToLower() : "";

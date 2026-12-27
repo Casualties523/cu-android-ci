@@ -112,6 +112,12 @@ public class CiDiag : MonoBehaviour
         Application.logMessageReceived -= OnLog;
     }
 
+    private void LateUpdate()
+    {
+        // 蓝心的 Update 每帧都会抖 root.position/scale，环心必须在这之后落，才不会被抖开。
+        try { SyncRing(); } catch { }
+    }
+
     private void OnLog(string msg, string stack, LogType type)
     {
         if (type == LogType.Log) return;
@@ -125,7 +131,6 @@ public class CiDiag : MonoBehaviour
     {
         HandlePanelGesture();
         try { ScanCargo(); } catch { }
-        try { SyncRing(); } catch { }
 
         // 进图落一次盘，方便事后查启动状态（屏幕上不显示）。
         if (!booted && Time.unscaledTime > 6f)
@@ -654,7 +659,8 @@ public class CiDiag : MonoBehaviour
                 + " ring=" + ring + " pod=" + pod + " blk=" + blk + " spr=" + spr
                 + " kids=" + kid + " scr=" + sc + " dist=" + d.ToString("0")
                 + " mode=" + CargoMode
-                + ((CargoMode == 5) ? (" rt=" + ringTargetName) : "");
+                + ((CargoMode == 5) ? (" rt=" + ringTargetName + " cont=" + ringTopName
+                    + " rg=" + ringOffset.x.ToString("0.0") + "," + ringOffset.y.ToString("0.0")) : "");
         }
         catch (System.Exception e)
         {
@@ -670,7 +676,8 @@ public class CiDiag : MonoBehaviour
     //   cu cargo 3  本体材质换成内置 Sprites/Default（贴图显式塞进去）—— 绕开 URP 2D 精灵那条链
     //   cu cargo 5  环心顶到钻机（那个白色锥体）的可见中心 —— 让波纹从货物上散开
     //   cu cargo 0  复原
-    public static int CargoMode;
+    // 默认就开着（5）：环心从头到尾跟这只货的视觉主体，不用每次手动 cu cargo 5。
+    public static int CargoMode = 5;
     static int cargoOrigOrder = int.MinValue;
     static string cargoOrigLayer;
     static Material cargoOrigMat;
@@ -764,29 +771,43 @@ public class CiDiag : MonoBehaviour
     static string ringTargetName = "-";
     static float ringNext;
 
+    // 环心跟随时，往上爬到"这只货的容器"再找视觉主体。
+    // 实测：蓝心的环是 blueheart 自己的子物体 Square 画的，而视觉上的货物（白色钻机锥体
+    // highpowereddrillpod）跟 blueheart 是平级、挂在它上方约 17.6 单位 —— 不在 BlueHeart 子树里，
+    // 所以以前 Find("Square")/子树扫面积永远只能看到那颗 20x20 的小心心，环心就压在小心心上，
+    // 看起来跟"货物"差一截。这里先爬到容器根，再在容器子树里挑面积最大的非环精灵。
+    static string ringTopName = "-";
+    static Vector3 ringOffset;
+
+    static Transform ClimbCargoRoot(global::BlueHeart bh)
+    {
+        Transform top = bh.transform;
+        Vector3 rp = top.position;
+        for (int k = 0; k < 3; k++)
+        {
+            Transform p = top.parent;
+            if (p == null) break;
+            // 容器根一般就在本体附近；parent 远到 60 单位外说明已经爬到实体总容器了，停下。
+            if (Mathf.Abs(p.position.x - rp.x) > 60f || Mathf.Abs(p.position.y - rp.y) > 60f) break;
+            top = p;
+        }
+        return top;
+    }
+
     static Transform FindCargoVisual(out string nm)
     {
         nm = "-";
         global::BlueHeart bh = global::BlueHeart.main;
         if (bh == null) return null;
-        try
-        {
-            BuildingEntity[] bes = UnityEngine.Object.FindObjectsOfType<BuildingEntity>();
-            for (int i = 0; i < bes.Length; i++)
-            {
-                BuildingEntity be = bes[i];
-                if (be == null || be.id != "highpowereddrillpod") continue;
-                if (Vector2.Distance(be.transform.position, bh.transform.position) > 80f) continue;
-                nm = "drillpod";
-                return be.transform;
-            }
-        }
-        catch { }
+        Vector3 rp = bh.transform.position;
+        Transform top = ClimbCargoRoot(bh);
+        ringTopName = (top != null) ? top.name : "-";
+
         Transform best = null;
         float bestArea = 0f;
         try
         {
-            SpriteRenderer[] all = bh.GetComponentsInChildren<SpriteRenderer>(true);
+            SpriteRenderer[] all = top.GetComponentsInChildren<SpriteRenderer>(true);
             for (int i = 0; i < all.Length; i++)
             {
                 SpriteRenderer r = all[i];
@@ -795,12 +816,44 @@ public class CiDiag : MonoBehaviour
                     ? r.sharedMaterial.shader.name : "";
                 if (shn.IndexOf("BlueHeartPulse", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 Bounds b = r.bounds;
+                if (Vector2.Distance(b.center, rp) > 40f) continue;
                 float area = b.size.x * b.size.y;
                 if (area > bestArea) { bestArea = area; best = r.transform; nm = r.gameObject.name; }
             }
         }
         catch { }
-        return best;
+        if (best != null) { nm = nm + "@cont"; return best; }
+
+        // 兜底一：名字/实体 id 就是钻机的（有的地图钻机是单独一个实体刷出来的）。
+        try
+        {
+            BuildingEntity[] bes = UnityEngine.Object.FindObjectsOfType<BuildingEntity>();
+            for (int i = 0; i < bes.Length; i++)
+            {
+                BuildingEntity be = bes[i];
+                if (be == null || be.id != "highpowereddrillpod") continue;
+                if (Vector2.Distance(be.transform.position, rp) > 80f) continue;
+                nm = "drillpod";
+                return be.transform;
+            }
+        }
+        catch { }
+        // 兜底二：场景里任意名字带 drillpod 的精灵。
+        try
+        {
+            SpriteRenderer[] all = UnityEngine.Object.FindObjectsOfType<SpriteRenderer>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                SpriteRenderer r = all[i];
+                if (r == null || !r.enabled || r.sprite == null) continue;
+                if (r.gameObject.name.IndexOf("drillpod", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (Vector2.Distance(r.bounds.center, rp) > 80f) continue;
+                nm = "byname:" + r.gameObject.name;
+                return r.transform;
+            }
+        }
+        catch { }
+        return null;
     }
 
     static void SyncRing()
@@ -828,6 +881,7 @@ public class CiDiag : MonoBehaviour
         SpriteRenderer ts = ringTarget.GetComponent<SpriteRenderer>();
         Vector3 c = (ts != null) ? (Vector3)ts.bounds.center : ringTarget.position;
         sq.position = new Vector3(c.x, c.y, sq.position.z);
+        ringOffset = c - bh.transform.position;
     }
 
     static Camera CargoCam()
