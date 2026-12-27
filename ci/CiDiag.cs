@@ -279,7 +279,6 @@ public class CiDiag : MonoBehaviour
     private void OnGUI()
     {
         RadFxOnGUI();
-        CargoFxOnGUI();
 
         try
         {
@@ -579,6 +578,14 @@ public class CiDiag : MonoBehaviour
                 }
             }
             catch { }
+            string ring = "-";
+            try
+            {
+                Transform sq = tr.Find("Square");
+                if (sq != null)
+                    ring = sq.position.x.ToString("0.0") + "," + sq.position.y.ToString("0.0");
+            }
+            catch { }
             string sc = "-";
             float d = -1f;
             try
@@ -596,12 +603,70 @@ public class CiDiag : MonoBehaviour
             CargoReport = "pos=" + tr.position.x.ToString("0.0") + "," + tr.position.y.ToString("0.0")
                 + " scale=" + tr.localScale.x.ToString("0.00") + "," + tr.localScale.y.ToString("0.00")
                 + " sr=" + sr + " light=" + li
-                + " kids=" + kid + " scr=" + sc + " dist=" + d.ToString("0");
+                + " ring=" + ring + " kids=" + kid + " scr=" + sc + " dist=" + d.ToString("0")
+                + " mode=" + CargoMode;
         }
         catch (System.Exception e)
         {
             CargoReport = "ERR " + e.GetType().Name;
         }
+    }
+
+    // ---- 货物本体不显示：现场 A/B 开关（cu cargo 0|1|2）----
+    // 探针已证明：渲染器开着、相机也算它可见、材质/贴图/坐标全对，可世界里就是没有。
+    // 剩下只能是"被别的东西压住"，所以做成能当场切的两种：
+    //   cu cargo 1  本体 sortingOrder 顶到 30000（被地形/石块按排序压住的话 -> 会冒出来）
+    //   cu cargo 2  把 WallHole 世界背景板那批渲染器全关掉（被整屏背景板糊住的话 -> 会冒出来）
+    //   cu cargo 0  复原
+    public static int CargoMode;
+    static int cargoOrigOrder = int.MinValue;
+    static string cargoOrigLayer;
+
+    public static string SetCargoMode(int mode)
+    {
+        CargoMode = mode;
+        global::BlueHeart bh = global::BlueHeart.main;
+        SpriteRenderer sr = (bh != null) ? bh.GetComponent<SpriteRenderer>() : null;
+        if (sr != null && cargoOrigOrder != int.MinValue)
+        {
+            sr.sortingOrder = cargoOrigOrder;
+            if (!string.IsNullOrEmpty(cargoOrigLayer)) sr.sortingLayerName = cargoOrigLayer;
+        }
+        WallHoleToggle(false);
+        if (sr == null) return "no cargo";
+        if (mode == 1)
+        {
+            cargoOrigOrder = sr.sortingOrder;
+            cargoOrigLayer = sr.sortingLayerName;
+            sr.sortingOrder = 30000;
+            return "cargo order 30000";
+        }
+        if (mode == 2)
+        {
+            int n = WallHoleToggle(true);
+            return "wallhole hidden n=" + n;
+        }
+        return "restore";
+    }
+
+    static int WallHoleToggle(bool hide)
+    {
+        int n = 0;
+        try
+        {
+            SpriteRenderer[] all = UnityEngine.Object.FindObjectsOfType<SpriteRenderer>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                SpriteRenderer r = all[i];
+                if (r == null || r.sharedMaterial == null) continue;
+                string sn = (r.sharedMaterial.shader != null) ? r.sharedMaterial.shader.name : "";
+                if (sn.IndexOf("WallHole", System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                r.enabled = !hide;
+                n++;
+            }
+        }
+        catch { }
+        return n;
     }
 
     static Camera CargoCam()
@@ -616,39 +681,6 @@ public class CiDiag : MonoBehaviour
         }
         catch { }
         return Camera.main;
-    }
-
-    // 兜底可见：把本体贴图直接画到它应该在的屏幕位置（顺手一个十字准星）。
-    void CargoFxOnGUI()
-    {
-        try
-        {
-            if (Event.current == null || Event.current.type != EventType.Repaint) return;
-            global::BlueHeart bh = global::BlueHeart.main;
-            if (bh == null || cargoSr == null || cargoSr.sprite == null) return;
-            Texture tex = cargoSr.sprite.texture;
-            if (tex == null) return;
-            Camera cam = CargoCam();
-            if (cam == null) return;
-            Vector3 w = bh.transform.position;
-            Vector3 c0 = cam.WorldToScreenPoint(w);
-            if (c0.z <= 0f) return;
-            float hw = Mathf.Max(cargoSr.bounds.size.x * 0.5f, 0.25f);
-            Vector3 c1 = cam.WorldToScreenPoint(w + new Vector3(hw, 0f, 0f));
-            float px = Mathf.Abs(c1.x - c0.x);
-            if (px < 6f) px = 6f;
-            float sy = Screen.height - c0.y;
-            if (c0.x < -400f || c0.x > Screen.width + 400f || sy < -400f || sy > Screen.height + 400f) return;
-            Rect r = new Rect(c0.x - px, sy - px, px * 2f, px * 2f);
-            GUI.color = new Color(1f, 1f, 1f, 0.95f);
-            GUI.DrawTexture(r, tex, ScaleMode.StretchToFill, true);
-            GUI.color = Color.white;
-            float m = Mathf.Max(9f, px);
-            GUI.DrawTexture(new Rect(r.center.x - m, r.center.y - 1f, m * 2f, 2f), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(r.center.x - 1f, r.center.y - m, 2f, m * 2f), Texture2D.whiteTexture);
-            CargoFxDrawn++;
-        }
-        catch { }
     }
 
     /// <summary>给控制台 `cu` 指令用：返回当前诊断各行（和落盘内容同一份）。</summary>
@@ -1073,7 +1105,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add("hit " + AtkHitReport); } catch { }
         try { lines.Add("console " + ConsoleReport + "   " + ConsoleToggleReport); } catch { }
         try { lines.Add(RadLine()); } catch { }
-        try { lines.Add("cargo " + CargoReport + "  fxd=" + CargoFxDrawn); } catch { }
+        try { lines.Add("cargo " + CargoReport); } catch { }
         try { lines.Add("ui " + UiReport); } catch { }
         try { lines.Add(GenLine()); } catch { }
         try { lines.Add("menu " + CuMainMenu.Report); } catch { }
