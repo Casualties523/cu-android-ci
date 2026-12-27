@@ -569,14 +569,17 @@ SH_LIQ_RAIN = _liq_shader(
                 o.world = wp;''',
     frag=r'''                // 原版 GLSL：两张图都按【世界坐标】取样，不是屏幕/粒子 uv —— 之前按 uv 取，
                 // 取到的位置 alpha 几乎全 0，雨就整个看不见了。
-                float2 uvA = i.world.xy * 0.02 + float2(0.0, _Time.x * 6.0);   // 原版是 2.0，实测太慢，按观感提到 3 倍
+                float2 uvA = i.world.xy * 0.05 + float2(0.0, _Time.x * 15.0);  // 世界尺度 0.05 = 雨点细 2.5 倍；时间系数同比放大保持下落速度
                 float2 uvB = (i.world.xy - _WorldSpaceCameraPos.xy * 0.2) * 0.032;
                 float4 ta = tex2D(%s, uvA);
                 float4 tb = tex2D(%s, uvB);
                 fixed2 ab = lerp(ta.xw, tb.xw, tb.w);      // 亮度/透明度按 B 的 alpha 插值
                 fixed3 col = ab.x * i.color.rgb * fixed3(0.6159547, 0.4840742, 0.6731780);
                 float a = ab.y * i.color.a;
-                if (a <= 0.002) discard;
+                // 只要丝状细雨的中间段：低 alpha 的雾状底噪直接掐掉（更细、更稀、也省填充率），
+                // 高 alpha 的核心保留，所以雨还是看得见。
+                a = smoothstep(0.22, 0.80, a) * 0.85;
+                if (a <= 0.01) discard;
                 return fixed4(max(col, 0.0), saturate(a));''' % (_LIQ_TEX1_RAIN, _LIQ_TEX2_RAIN))
 
 # 脏水/地下水：先围绕 0.2176 压对比度（0.4 倍），再乘 0.591/0.488/0.426 的土色
