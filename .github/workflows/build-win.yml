@@ -318,6 +318,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path ExportedProject\Assets\Editor | Out-Null
           Copy-Item ci\AndroidBuilder.cs ExportedProject\Assets\Editor\ -Force
           Copy-Item ci\CiDiag.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CiDiag.cs -Force
+          Copy-Item ci\CiDig.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CiDig.cs -Force
           Copy-Item ci\CuUiFit.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuUiFit.cs -Force
           Copy-Item ci\CuScrollClip.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuScrollClip.cs -Force
           Copy-Item ci\CuSettingsScroll.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuSettingsScroll.cs -Force
@@ -349,6 +350,7 @@ jobs:
             '    <type fullname="CuSettingsScroll" preserve="all" />',
             '    <type fullname="CuPreRunPanel" preserve="all" />',
             '    <type fullname="CiDiag" preserve="all" />',
+            '    <type fullname="CiDig" preserve="all" />',
             '    <type fullname="CuScreenPass" preserve="all" />',
             '  </assembly>',
             '</linker>'
