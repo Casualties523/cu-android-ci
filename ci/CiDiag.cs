@@ -659,10 +659,13 @@ public class CiDiag : MonoBehaviour
                 + " ring=" + ring + " pod=" + pod + " blk=" + blk + " spr=" + spr
                 + " kids=" + kid + " scr=" + sc + " dist=" + d.ToString("0")
                 + " mode=" + CargoMode
-                + ((CargoMode == 5) ? (" rt=" + ringTargetName + " cont=" + ringTopName
+                + ((CargoMode == 5 || CargoMode == 6) ? (" rt=" + ringTargetName + " cont=" + ringTopName
                     + " rg=" + ringOffset.x.ToString("0.0") + "," + ringOffset.y.ToString("0.0")
                     + " bh=" + bhCount + " pods=" + podCount) : "")
-                + " near=" + nearInfo + " stray=" + strayInfo;
+                + " near=" + nearInfo + " stray=" + strayInfo
+                + ((ringTarget != null) ? (" trg=" + podInfo + " sq=" + sqInfo
+                    + ((cuRingGo != null) ? (" cu=" + cuRingGo.transform.position.x.ToString("0.0")
+                        + "," + cuRingGo.transform.position.y.ToString("0.0")) : " cu=-")) : "");
         }
         catch (System.Exception e)
         {
@@ -709,14 +712,15 @@ public class CiDiag : MonoBehaviour
                     SpriteRenderer rs = (sq != null) ? sq.GetComponent<SpriteRenderer>() : null;
                     if (rs != null) rs.enabled = true;
                 }
+                if (cuRingGo != null) { UnityEngine.Object.Destroy(cuRingGo); cuRingGo = null; cuRingSr = null; cuRingMat = null; }
                 cargoRingSaved = false;
             }
             catch { }
         }
-        if (mode == 5)
+        if (mode == 5 || mode == 6)
         {
             SyncRing();
-            return "ring->pod";
+            return (mode == 6) ? "test ring r=6" : "ring->pod";
         }
         if (sr == null) return "no cargo";
         if (mode == 1)
@@ -786,6 +790,14 @@ public class CiDiag : MonoBehaviour
     static string nearInfo = "-";
     static string strayInfo = "-";
     static readonly System.Collections.Generic.List<SpriteRenderer> ringHid = new System.Collections.Generic.List<SpriteRenderer>();
+    // 自建环：把环画在我们自己建的物体上（位置由我们每帧写），
+    // 原件 Square 就此关掉。这样"环心在哪"不再依赖 prefab 里那颗 Square 的父链。
+    static GameObject cuRingGo;
+    static SpriteRenderer cuRingSr;
+    static Material cuRingMat;
+    static string podInfo = "-";
+    static global::BlueHeart cuRingOwner;
+    static string sqInfo = "-";
 
     static Transform NearestPod(Vector3 from, float maxDist)
     {
@@ -821,14 +833,50 @@ public class CiDiag : MonoBehaviour
         return best;
     }
 
+    static void EnsureCuRing(SpriteRenderer src)
+    {
+        if (cuRingGo != null && cuRingSr != null) return;
+        if (src == null || src.sprite == null || src.sharedMaterial == null) return;
+        cuRingGo = new GameObject("CuRing");
+        cuRingSr = cuRingGo.AddComponent<SpriteRenderer>();
+        cuRingSr.sprite = src.sprite;
+        cuRingSr.sharedMaterial = new Material(src.sharedMaterial);
+        cuRingMat = cuRingSr.sharedMaterial;
+        cuRingSr.sortingLayerName = src.sortingLayerName;
+        cuRingSr.sortingOrder = src.sortingOrder;
+        Vector3 ls = src.transform.lossyScale;
+        cuRingGo.transform.localScale = new Vector3(ls.x, ls.y, 1f);
+    }
+
+    static void CopyRingFx(Material srcMat)
+    {
+        if (srcMat == null || cuRingMat == null) return;
+        cuRingMat.SetFloat("_DesiredDistance", srcMat.GetFloat("_DesiredDistance"));
+        cuRingMat.SetFloat("_EdgeSize", srcMat.GetFloat("_EdgeSize"));
+        cuRingMat.SetColor("_Color", srcMat.GetColor("_Color"));
+        if (CargoMode == 6)
+        {
+            // 测试环：半径固定 6、宽 0.6、全不透明，只为肉眼校验"环心 = 货物"
+            cuRingMat.SetFloat("_DesiredDistance", 6f);
+            cuRingMat.SetFloat("_EdgeSize", 0.6f);
+            cuRingMat.SetColor("_Color", new Color(0f, 1f, 1f, 1f));
+        }
+    }
+
     static void SyncRing()
     {
-        if (CargoMode != 5) return;
+        if (CargoMode != 5 && CargoMode != 6) return;
         global::BlueHeart[] bhs;
         try { bhs = UnityEngine.Object.FindObjectsOfType<global::BlueHeart>(); }
         catch { return; }
         if (bhs == null || bhs.Length == 0) return;
         global::BlueHeart m = global::BlueHeart.main;
+        // 换图/换货/结局销毁后，自建环要跟着一起走，不能留一条孤环在世界里。
+        if (cuRingGo != null && (m == null || !ReferenceEquals(cuRingOwner, m)))
+        {
+            UnityEngine.Object.Destroy(cuRingGo);
+            cuRingGo = null; cuRingSr = null; cuRingMat = null; cuRingOwner = null;
+        }
         bhCount = bhs.Length;
         podCount = 0;
         System.Text.StringBuilder stray = new System.Text.StringBuilder();
@@ -845,18 +893,43 @@ public class CiDiag : MonoBehaviour
             {
                 podCount++;
                 SpriteRenderer ts = pod.GetComponent<SpriteRenderer>();
-                Vector3 c = (ts != null && ts.sprite != null)
-                    ? (Vector3)ts.bounds.center
-                    : pod.position + new Vector3(-1.76f, 17.58f, 0f);
-                sq.position = new Vector3(c.x, c.y, sq.position.z);
-                SpriteRenderer rs0 = sq.GetComponent<SpriteRenderer>();
-                if (rs0 != null && !rs0.enabled) rs0.enabled = true;
+                bool hasSprite = (ts != null && ts.sprite != null);
+                Vector3 c = hasSprite ? (Vector3)ts.bounds.center
+                                      : pod.position + new Vector3(-1.76f, 17.58f, 0f);
                 if (isMain)
                 {
+                    SpriteRenderer src = sq.GetComponent<SpriteRenderer>();
+                    EnsureCuRing(src);
+                    if (cuRingGo != null) cuRingOwner = m;
+                    if (cuRingGo != null)
+                    {
+                        cuRingGo.transform.position = new Vector3(c.x, c.y, 0f);
+                        CopyRingFx(src != null ? src.sharedMaterial : null);
+                        if (src != null && src.enabled) src.enabled = false;
+                    }
+                    else
+                    {
+                        // 自建环没建起来（sprite/材质缺失）→ 退回去挪原件
+                        sq.position = new Vector3(c.x, c.y, sq.position.z);
+                    }
                     ringTarget = pod;
                     ringTargetName = pod.name;
                     ringTopName = (pod.transform.parent != null) ? pod.transform.parent.name : "-";
                     ringOffset = c - bh.transform.position;
+                    Vector3 sz = hasSprite ? (Vector3)ts.bounds.size : Vector3.zero;
+                    podInfo = c.x.ToString("0.0") + "," + c.y.ToString("0.0")
+                        + " sz" + sz.x.ToString("0.0") + "x" + sz.y.ToString("0.0")
+                        + " p" + pod.position.x.ToString("0.0") + "," + pod.position.y.ToString("0.0");
+                    sqInfo = sq.position.x.ToString("0.0") + "," + sq.position.y.ToString("0.0")
+                        + " l" + sq.localPosition.x.ToString("0.00") + "," + sq.localPosition.y.ToString("0.00");
+                }
+                else
+                {
+                    SpriteRenderer rs = sq.GetComponent<SpriteRenderer>();
+                    if (rs != null && rs.enabled) { rs.enabled = false; ringHid.Add(rs); }
+                    if (stray.Length < 90)
+                        stray.Append((stray.Length == 0 ? "" : " ")
+                            + bh.transform.position.x.ToString("0") + "," + bh.transform.position.y.ToString("0") + "(pod)");
                 }
             }
             else if (!isMain)
