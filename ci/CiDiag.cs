@@ -125,6 +125,7 @@ public class CiDiag : MonoBehaviour
     {
         HandlePanelGesture();
         try { ScanCargo(); } catch { }
+        try { SyncRing(); } catch { }
 
         // 进图落一次盘，方便事后查启动状态（屏幕上不显示）。
         if (!booted && Time.unscaledTime > 6f)
@@ -666,6 +667,7 @@ public class CiDiag : MonoBehaviour
     //   cu cargo 1  本体 sortingOrder 顶到 30000（被地形/石块按排序压住的话 -> 会冒出来）
     //   cu cargo 2  把 WallHole 世界背景板那批渲染器全关掉（被整屏背景板糊住的话 -> 会冒出来）
     //   cu cargo 3  本体材质换成内置 Sprites/Default（贴图显式塞进去）—— 绕开 URP 2D 精灵那条链
+    //   cu cargo 5  环心顶到钻机（那个白色锥体）的可见中心 —— 让波纹从货物上散开
     //   cu cargo 0  复原
     public static int CargoMode;
     static int cargoOrigOrder = int.MinValue;
@@ -684,6 +686,21 @@ public class CiDiag : MonoBehaviour
             if (cargoOrigMat != null) sr.sharedMaterial = cargoOrigMat;
         }
         WallHoleToggle(false);
+        if (mode != 5 && cargoRingSaved)
+        {
+            try
+            {
+                Transform sq = (bh != null) ? bh.transform.Find("Square") : null;
+                if (sq != null) sq.localPosition = cargoRingLocal;
+                cargoRingSaved = false;
+            }
+            catch { }
+        }
+        if (mode == 5)
+        {
+            SyncRing();
+            return "ring->pod";
+        }
         if (sr == null) return "no cargo";
         if (mode == 1)
         {
@@ -730,6 +747,31 @@ public class CiDiag : MonoBehaviour
         }
         catch { }
         return n;
+    }
+
+    // ---- 环心位置（cu cargo 5）----
+    // 环是 blueheart 的子物体 Square 画的（shader 里 center = unity_ObjectToWorld[3].xyz），
+    // 所以环心 = Square 世界坐标 = 本体根节点。可视觉上的"货物"是子物体 highpowereddrillpod，
+    // 它挂在 root 上方一段距离，于是环看着不在货物上。
+    // mode 5 把 Square 顶到钻机渲染器的 bounds 中心（不是轴心，是真正的可见中心），
+    // 让环直接从那个白色锥体上散开；mode 0 还原。
+    static Vector3 cargoRingLocal;
+    static bool cargoRingSaved;
+
+    static void SyncRing()
+    {
+        if (CargoMode != 5) return;
+        global::BlueHeart bh = global::BlueHeart.main;
+        if (bh == null) return;
+        Transform tr = bh.transform;
+        Transform sq = tr.Find("Square");
+        if (sq == null) return;
+        if (!cargoRingSaved) { cargoRingLocal = sq.localPosition; cargoRingSaved = true; }
+        Transform pt = tr.Find("highpowereddrillpod");
+        if (pt == null) return;
+        SpriteRenderer ps = pt.GetComponent<SpriteRenderer>();
+        Vector3 c = (ps != null) ? (Vector3)ps.bounds.center : pt.position;
+        sq.position = new Vector3(c.x, c.y, sq.position.z);
     }
 
     static Camera CargoCam()

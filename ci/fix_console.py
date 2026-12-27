@@ -157,7 +157,7 @@ CMD_INSERT = """\t\t// %s 召唤指令：多指手势全部弃用，诊断/模�
 \t\t//   cu          打印诊断（和以前弹窗里的那几行同一份内容）
 \t\t//   cu mods     开关模组面板（cu mods on / cu mods off 也可）
 \t\t//   cu dump     立刻写一份 cu-probe.log 并回显路径
-\t\tCommands.Add(new Command("cu", "CI diagnostics: cu | cu mods [on/off] | cu panel [on/off] | cu dump | cu sh | cu rad [0..1/off] | cu liq on/off | cu rain on/off | cu cargo 0/1/2/3", (string[] args) =>
+\t\tCommands.Add(new Command("cu", "CI diagnostics: cu | cu mods [on/off] | cu panel [on/off] | cu dump | cu sh | cu rad [0..1/off] | cu liq on/off | cu rain on/off | cu cargo 0/1/2/3/5", (string[] args) =>
 \t\t{
 \t\t\tstring ciSub = args.Length >= 2 ? args[1].ToLower() : "diag";
 \t\t\tstring ciVal = args.Length >= 3 ? args[2].ToLower() : "";
@@ -184,7 +184,7 @@ CMD_INSERT = """\t\t// %s 召唤指令：多指手势全部弃用，诊断/模�
 \t\t\t\tLogToConsole("rad force " + (ciR < 0f ? "off" : ciR.ToString("0.00")));
 \t\t\t\treturn;
 \t\t\t}
-\t\t\tif (ciSub == "cargo")\n\t\t\t{\n\t\t\t\t// cu cargo 0|1|2|3 —— 货物本体不显示的现场 A/B：1=本体排序顶到最前，2=关掉 WallHole 背景板，3=本体材质换 Sprites/Default，0=复原\n\t\t\t\tint ciM = 0;\n\t\t\t\tif (args.Length >= 3) int.TryParse(args[2], out ciM);\n\t\t\t\tLogToConsole("cargo " + global::CiDiag.SetCargoMode(ciM));\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (ciSub == "liq")
+\t\t\tif (ciSub == "cargo")\n\t\t\t{\n\t\t\t\t// cu cargo 0|1|2|3|5 —— 货物本体不显示的现场 A/B：1=本体排序顶到最前，2=关掉 WallHole 背景板，3=本体材质换 Sprites/Default，5=环心顶到钻机可见中心，0=复原\n\t\t\t\tint ciM = 0;\n\t\t\t\tif (args.Length >= 3) int.TryParse(args[2], out ciM);\n\t\t\t\tLogToConsole("cargo " + global::CiDiag.SetCargoMode(ciM));\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (ciSub == "liq")
 \t\t\t{
 \t\t\t\tint ciN = global::CiDiag.SetLiquidVisible(ciWant);
 \t\t\t\tLogToConsole("liquid particles " + (ciWant ? "on" : "off") + " n=" + ciN);
