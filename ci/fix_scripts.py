@@ -24,13 +24,28 @@ for path in sorted(glob.glob(os.path.join(root, "*.cs"))):
     #    人挖开脚下两格后吊在洞里下不去，要再挖一格。这里圆角抹平、站宽收到 1.5。
     old_col = "\t\torigColSize = col.size;"
     new_col = (
-        "\t\t// CiFix: 站宽 1.6->1.5、圆角抹平（两格洞余量 0.1/边 -> 0.25/边）\n"
+        "\t\t// CiFix: 碰撞盒按原版尺规定死——宽 1.5、圆角 0（两格洞 0.25/边余量），\n"
+        "\t\t// 身高按角色：Dune(charType 2)=5.0、Experiment(0)=4.8、Milky(1)=4.25（单位：格）\n"
         "\t\tcol.edgeRadius = 0f;\n"
-        "\t\tcol.size = new Vector2(1.5f, col.size.y);\n"
+        "\t\tfloat ciH = 5f;\n"
+        "\t\tif (charType == 0) ciH = 4.8f;\n"
+        "\t\telse if (charType == 1) ciH = 4.25f;\n"
+        "\t\tcol.size = new Vector2(1.5f, ciH);\n"
         "\t\torigColSize = col.size;"
     )
     if old_col in out:
         out = out.replace(old_col, new_col, 1)
+    old_crouch = (
+        "\t\tcol.size = Vector2.Lerp(origColSize, origColSize * new Vector2(1f, 0.5f), crouchAmount);\n"
+        "\t\tcol.offset = Vector2.Lerp(Vector2.zero, new Vector2(0f, (0f - origColSize.y) * 0.25f), crouchAmount);"
+    )
+    new_crouch = (
+        "\t\t// CiFix: 蹲下不是对半砍，而是从头顶削掉两格（Dune 5.0->3.0），脚底不动，3 格洞钻得过\n"
+        "\t\tcol.size = Vector2.Lerp(origColSize, new Vector2(origColSize.x, Mathf.Max(1.6f, origColSize.y - 2f)), crouchAmount);\n"
+        "\t\tcol.offset = Vector2.Lerp(Vector2.zero, new Vector2(0f, -1f), crouchAmount);"
+    )
+    if old_crouch in out:
+        out = out.replace(old_crouch, new_crouch, 1)
     if out != src:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(out)
