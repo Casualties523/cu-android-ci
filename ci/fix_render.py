@@ -1861,7 +1861,11 @@ SH_HEART = r'''Shader "%(NAME)s"
 
             fixed4 frag (v2f i) : SV_Target
             {
-                float3 center = unity_ObjectToWorld[3].xyz;
+                // 注意：HLSL 里矩阵是"行主序"，[3] 取到的是第 4 行 = (0,0,0,1)，平移量被读成 0 ——
+                // 这就是"波纹环永远画在世界原点、怎么挪物体都不动"的根因。
+                // 原版是 GLSL，GLSL 的 m[3] 是第 4 列＝平移量，照抄到 HLSL 就错了。
+                // 正确取法：_m03_m13_m23（Unity 的平移分量命名）。
+                float3 center = unity_ObjectToWorld._m03_m13_m23;
                 float d = distance(i.world, center);
                 float ring = 1.0 - abs(d - _DesiredDistance) / max(_EdgeSize, 1e-4);
                 float a = max(ring, 0.0) * _Color.a * i.color.a;
