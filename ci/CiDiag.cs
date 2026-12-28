@@ -666,7 +666,8 @@ public class CiDiag : MonoBehaviour
                 + ((CargoMode >= 5) ? (" anch=" + anchInfo + " trg=" + podInfo
                     + " sq=" + sqInfo + " tels=" + telsInfo + " ply=" + plyInfo + " cam=" + camInfo) : "")
                 + " rings=" + ringsInfo + " cams=" + camsInfo
-                + " plyScr=" + plyScrInfo + " pnear=" + pnearInfo;
+                + " plyScr=" + plyScrInfo + " pnear=" + pnearInfo
+                + " cuRing=" + ringInfo;
         }
         catch (System.Exception e)
         {
@@ -682,8 +683,8 @@ public class CiDiag : MonoBehaviour
     //   cu cargo 3  本体材质换成内置 Sprites/Default（贴图显式塞进去）—— 绕开 URP 2D 精灵那条链
     //   cu cargo 5  环心顶到钻机（那个白色锥体）的可见中心 —— 让波纹从货物上散开
     //   cu cargo 0  复原
-    // 默认就开着（5）：环心从头到尾跟这只货的视觉主体，不用每次手动 cu cargo 5。
-    public static int CargoMode = 5;
+    // 默认 7：环摆到蓝心自己的可见包围盒中心（它就是货），cu cargo 5 可切"顶到钻机"、6 切回原点对照。
+    public static int CargoMode = 7;
     static int cargoOrigOrder = int.MinValue;
     static string cargoOrigLayer;
     static Material cargoOrigMat;
@@ -714,6 +715,7 @@ public class CiDiag : MonoBehaviour
                 for (int i = 0; i < ringHid.Count; i++) if (ringHid[i] != null) ringHid[i].enabled = true;
                 ringHid.Clear();
                 ringNudge = Vector3.zero;
+                if (cuRingGo != null) { UnityEngine.Object.Destroy(cuRingGo); cuRingGo = null; cuRingSr = null; }
                 sqSaved = false;
                 CargoAnchor = 1;
             }
@@ -858,6 +860,84 @@ public class CiDiag : MonoBehaviour
             + " world=" + sq.position.x.ToString("0.0") + "," + sq.position.y.ToString("0.0");
     }
 
+    static GameObject cuRingGo;
+    static SpriteRenderer cuRingSr;
+    static Sprite cuRingSprite;
+    static float ringWant, ringHave;
+    static string ringInfo = "-";
+
+    static Sprite BuildRingSprite()
+    {
+        int N = 256;
+        Texture2D tex = new Texture2D(N, N, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        Color32[] px = new Color32[N * N];
+        float c = N * 0.5f;
+        float rf = 0.60f;     // 环半径占半幅的比例
+        float hw = 0.05f;     // 环带宽（半幅比例），视觉上的一圈细带
+        for (int y = 0; y < N; y++)
+        {
+            for (int x = 0; x < N; x++)
+            {
+                float dx = (x + 0.5f - c) / c, dy = (y + 0.5f - c) / c;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01(1f - Mathf.Abs(d - rf) / hw);
+                a = a * a;
+                px[y * N + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+            }
+        }
+        tex.SetPixels32(px);
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0f, 0f, N, N), new Vector2(0.5f, 0.5f), N);
+    }
+
+    static void EnsureCuRing(SpriteRenderer src)
+    {
+        if (cuRingGo != null) return;
+        if (cuRingSprite == null) cuRingSprite = BuildRingSprite();
+        cuRingGo = new GameObject("CuRing2");
+        cuRingSr = cuRingGo.AddComponent<SpriteRenderer>();
+        cuRingSr.sprite = cuRingSprite;
+        Material mm = new Material(Shader.Find("Sprites/Default"));
+        mm.mainTexture = cuRingSprite.texture;
+        cuRingSr.sharedMaterial = mm;
+        if (src != null)
+        {
+            cuRingSr.sortingLayerName = src.sortingLayerName;
+            cuRingSr.sortingOrder = src.sortingOrder;
+        }
+    }
+
+    static void DrawCuRing(Vector3 anchor, SpriteRenderer src, Transform sq)
+    {
+        if (cuRingSr == null) return;
+        float desired = 0f;
+        Color col = Color.cyan;
+        try
+        {
+            Material mat = (src != null) ? src.material : null;
+            if (mat != null)
+            {
+                if (mat.HasProperty("_DesiredDistance")) desired = mat.GetFloat("_DesiredDistance");
+                if (mat.HasProperty("_Color")) col = mat.GetColor("_Color");
+            }
+        }
+        catch { }
+        ringWant = desired;
+        bool draw = RingDraw && desired > 0.4f && col.a > 0.01f;
+        cuRingSr.enabled = draw;
+        if (!draw) { ringInfo = "off d" + desired.ToString("0.0"); return; }
+        cuRingGo.transform.position = new Vector3(anchor.x, anchor.y, sq.position.z);
+        float sc = desired / 0.60f;
+        cuRingGo.transform.localScale = new Vector3(sc, sc, 1f);
+        cuRingSr.color = new Color(col.r, col.g, col.b, Mathf.Clamp01(col.a));
+        ringHave = sc;
+        ringInfo = "at" + anchor.x.ToString("0.0") + "," + anchor.y.ToString("0.0")
+            + " d" + desired.ToString("0.0") + " sc" + sc.ToString("0.0")
+            + " a" + col.a.ToString("0.00");
+    }
+
     static void SyncRing()
     {
         if (CargoMode != 5 && CargoMode != 6 && CargoMode != 7) return;
@@ -912,7 +992,12 @@ public class CiDiag : MonoBehaviour
         Vector3 loc = m.transform.InverseTransformPoint(anchor) + ringNudge;
         sq.localPosition = new Vector3(loc.x, loc.y, sqLocal0.z);
         SpriteRenderer sqRs = sq.GetComponent<SpriteRenderer>();
-        if (sqRs != null) sqRs.enabled = RingDraw;
+        // 原版那支 shader 不再画环：实机拟合证明它的圆心不等于它自己的物体位置（差 111 单位），
+        // 世界坐标拿错了，推物体没用。这里改成"自己生成一张环贴图 + 最普通精灵渲染"，
+        // 圆心就是物体原点，位置由 C# 每帧直接摆在货的可见中心，半径仍跟原版 _DesiredDistance。
+        if (sqRs != null) sqRs.enabled = false;
+        EnsureCuRing(sqRs);
+        DrawCuRing(anchor, sqRs, sq);
         try
         {
             UnityEngine.Rendering.Universal.Light2D l2 =
