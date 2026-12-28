@@ -665,7 +665,8 @@ public class CiDiag : MonoBehaviour
                 + " near=" + nearInfo + " stray=" + strayInfo
                 + ((CargoMode >= 5) ? (" anch=" + anchInfo + " trg=" + podInfo
                     + " sq=" + sqInfo + " tels=" + telsInfo + " ply=" + plyInfo + " cam=" + camInfo) : "")
-                + " rings=" + ringsInfo + " cams=" + camsInfo;
+                + " rings=" + ringsInfo + " cams=" + camsInfo
+                + " plyScr=" + plyScrInfo + " pnear=" + pnearInfo;
         }
         catch (System.Exception e)
         {
@@ -785,7 +786,11 @@ public class CiDiag : MonoBehaviour
     //     B 否则蓝心自己的精灵显示着 -> 用它的 bounds.center
     //     C 都不可见 -> 环留在蓝心原点（原版行为）
     //   · cu ring dx dy 现场微调并打印数值。
-    public static int CargoAnchor = 1;   // 1 自动跟货（默认） / 0 环留在蓝心原点
+    public static int CargoAnchor = 1;
+    public static bool RingDraw = true;    // cu ring off/on —— 单独关掉 Square 那一支，用来看"屏幕上的环到底是不是它画的"
+    public static bool LightOff;           // cu light off/on —— 关掉蓝心的 Light2D，排除光源造成的柔光
+    static string plyScrInfo = "-";
+    static string pnearInfo = "-";   // 1 自动跟货（默认） / 0 环留在蓝心原点
     static Transform ringTarget;
     static string ringTargetName = "-";
     static string ringTopName = "-";
@@ -907,7 +912,14 @@ public class CiDiag : MonoBehaviour
         Vector3 loc = m.transform.InverseTransformPoint(anchor) + ringNudge;
         sq.localPosition = new Vector3(loc.x, loc.y, sqLocal0.z);
         SpriteRenderer sqRs = sq.GetComponent<SpriteRenderer>();
-        if (sqRs != null && !sqRs.enabled) sqRs.enabled = true;
+        if (sqRs != null) sqRs.enabled = RingDraw;
+        try
+        {
+            UnityEngine.Rendering.Universal.Light2D l2 =
+                m.GetComponent<UnityEngine.Rendering.Universal.Light2D>();
+            if (l2 != null) l2.enabled = !LightOff;
+        }
+        catch { }
         ringOffset = anchor - m.transform.position;
 
         // 环心实测（Square 世界原点）与它的可见包围盒
@@ -952,6 +964,48 @@ public class CiDiag : MonoBehaviour
             }
         }
         catch { }
+        // plyScr=：玩家在屏幕上的落点（用来校验"相机确实在渲染的那台"）
+        try
+        {
+            Camera cam = CargoCam();
+            if (cam != null && PlayerCamera.main != null && PlayerCamera.main.body != null)
+            {
+                Vector3 ps = cam.WorldToScreenPoint(PlayerCamera.main.body.transform.position);
+                plyScrInfo = ps.x.ToString("0") + "," + ps.y.ToString("0");
+            }
+        }
+        catch { }
+        // pnear=：玩家周围 45 单位内的渲染器（环若不在货那边，就在玩家这边，这里是它的候选名单）
+        try
+        {
+            if (PlayerCamera.main != null && PlayerCamera.main.body != null)
+            {
+                Vector3 pp = PlayerCamera.main.body.transform.position;
+                SpriteRenderer[] all3 = UnityEngine.Object.FindObjectsOfType<SpriteRenderer>();
+                System.Text.StringBuilder sb4 = new System.Text.StringBuilder();
+                int cnt = 0;
+                for (int i = 0; i < all3.Length; i++)
+                {
+                    SpriteRenderer r = all3[i];
+                    if (r == null || r.sprite == null) continue;
+                    Bounds b = r.bounds;
+                    if (Vector2.Distance(b.center, pp) > 45f) continue;
+                    if (b.size.x * b.size.y < 6f) continue;
+                    cnt++;
+                    if (sb4.Length > 150) continue;
+                    string shn2 = (r.sharedMaterial != null && r.sharedMaterial.shader != null) ? r.sharedMaterial.shader.name : "";
+                    sb4.Append((sb4.Length == 0 ? "" : " | ") + r.gameObject.name + "/"
+                        + ((shn2.Length > 14) ? shn2.Substring(shn2.Length - 14) : shn2)
+                        + "@" + b.center.x.ToString("0.0") + "," + b.center.y.ToString("0.0")
+                        + " sz" + b.size.x.ToString("0.0") + "x" + b.size.y.ToString("0.0")
+                        + (r.enabled ? "" : "(OFF)"));
+                    if (cnt >= 6) break;
+                }
+                pnearInfo = cnt + " " + sb4.ToString();
+            }
+        }
+        catch { }
+
         // rings=：场上还有几支同 shader 的环（多出来的是换图残留，会乱画）
         try
         {
