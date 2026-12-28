@@ -1682,6 +1682,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add("console " + ConsoleReport + "   " + ConsoleToggleReport); } catch { }
         try { lines.Add(RadLine()); } catch { }
         try { lines.Add("cargo " + CargoReport); } catch { }
+        try { lines.Add(PlyColLine()); } catch { }
         try { lines.Add("ui " + UiReport); } catch { }
         try { lines.Add(GenLine()); } catch { }
         try { lines.Add("menu " + CuMainMenu.Report); } catch { }
