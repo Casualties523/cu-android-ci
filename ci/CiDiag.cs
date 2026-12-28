@@ -866,16 +866,32 @@ public class CiDiag : MonoBehaviour
     static float ringWant, ringHave;
     static string ringInfo = "-";
 
+    static Texture2D cuRingTex;
+    static float cuRingBand = -1f;
+
     static Sprite BuildRingSprite()
     {
         int N = 256;
-        Texture2D tex = new Texture2D(N, N, TextureFormat.RGBA32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Bilinear;
-        Color32[] px = new Color32[N * N];
+        cuRingTex = new Texture2D(N, N, TextureFormat.RGBA32, false);
+        cuRingTex.wrapMode = TextureWrapMode.Clamp;
+        cuRingTex.filterMode = FilterMode.Bilinear;
+        cuRingBand = -1f;
+        RebandRing(0.05f);
+        return Sprite.Create(cuRingTex, new Rect(0f, 0f, N, N), new Vector2(0.5f, 0.5f), N);
+    }
+
+    // 环带宽必须跟着半径变：半径 0→500 一路涨，带宽按固定比例涨会变成一圈粗环。
+    // 按目标世界宽度反算比例，变化超过 15% 才重烤一次贴图。
+    static void RebandRing(float frac)
+    {
+        if (cuRingTex == null) return;
+        if (cuRingBand > 0f && Mathf.Abs(frac - cuRingBand) / cuRingBand < 0.15f) return;
+        cuRingBand = frac;
+        int N = cuRingTex.width;
         float c = N * 0.5f;
-        float rf = 0.60f;     // 环半径占半幅的比例
-        float hw = 0.05f;     // 环带宽（半幅比例），视觉上的一圈细带
+        float rf = 0.60f;
+        float hw = Mathf.Clamp(frac, 0.004f, 0.12f);
+        Color32[] px = new Color32[N * N];
         for (int y = 0; y < N; y++)
         {
             for (int x = 0; x < N; x++)
@@ -887,9 +903,8 @@ public class CiDiag : MonoBehaviour
                 px[y * N + x] = new Color32(255, 255, 255, (byte)(a * 255f));
             }
         }
-        tex.SetPixels32(px);
-        tex.Apply();
-        return Sprite.Create(tex, new Rect(0f, 0f, N, N), new Vector2(0.5f, 0.5f), N);
+        cuRingTex.SetPixels32(px);
+        cuRingTex.Apply(false);
     }
 
     static void EnsureCuRing(SpriteRenderer src)
@@ -909,17 +924,21 @@ public class CiDiag : MonoBehaviour
         }
     }
 
-    static void DrawCuRing(Vector3 anchor, SpriteRenderer src, Transform sq)
+    static void DrawCuRing(Vector3 anchor, SpriteRenderer src, Transform sq, BlueHeart bh)
     {
         if (cuRingSr == null) return;
-        float desired = 0f;
+        float desired = 0f, edge = 1f;
         Color col = Color.cyan;
+        string mfrom = "sq";
         try
         {
-            Material mat = (src != null) ? src.material : null;
+            Material mat = null;
+            if (bh != null && bh.mat != null) { mat = bh.mat; mfrom = "bh"; }
+            else if (src != null) mat = src.material;
             if (mat != null)
             {
                 if (mat.HasProperty("_DesiredDistance")) desired = mat.GetFloat("_DesiredDistance");
+                if (mat.HasProperty("_EdgeSize")) edge = mat.GetFloat("_EdgeSize");
                 if (mat.HasProperty("_Color")) col = mat.GetColor("_Color");
             }
         }
@@ -927,22 +946,25 @@ public class CiDiag : MonoBehaviour
         ringWant = desired;
         bool draw = RingDraw && desired > 0.4f && col.a > 0.01f;
         cuRingSr.enabled = draw;
-        if (!draw) { ringInfo = "off d" + desired.ToString("0.0"); return; }
+        if (!draw) { ringInfo = "off d" + desired.ToString("0.0") + "/" + mfrom; return; }
+        // 贴图半幅 = 缩放值的 1/2，环半径占半幅 0.60 ⇒ 世界半径 = 0.30*scale，
+        // 所以 scale = desired/0.30，之前按 0.60 算，整体只有一半大。
+        float sc = desired / 0.30f;
+        RebandRing(edge / sc);
         cuRingGo.transform.position = new Vector3(anchor.x, anchor.y, sq.position.z);
-        float sc = desired / 0.60f;
         cuRingGo.transform.localScale = new Vector3(sc, sc, 1f);
         cuRingSr.color = new Color(col.r, col.g, col.b, Mathf.Clamp01(col.a));
         ringHave = sc;
         ringInfo = "at" + anchor.x.ToString("0.0") + "," + anchor.y.ToString("0.0")
             + " d" + desired.ToString("0.0") + " sc" + sc.ToString("0.0")
-            + " a" + col.a.ToString("0.00");
+            + " a" + col.a.ToString("0.00") + " bw" + edge.ToString("0.0") + "/" + mfrom;
     }
 
     static void SyncRing()
     {
         if (CargoMode != 5 && CargoMode != 6 && CargoMode != 7) return;
         // 5 = 环顶到钻机(永远)  6 = 环留在蓝心原点(原版对照)  7 = 只跟"看得见"的那只
-        CargoAnchor = (CargoMode == 6) ? 0 : (CargoMode == 7 ? 1 : 2);
+        CargoAnchor = (CargoMode == 6) ? 0 : (CargoMode == 7 ? 3 : 2);
         global::BlueHeart m = global::BlueHeart.main;
         if (m == null) return;
         try { bhCount = UnityEngine.Object.FindObjectsOfType<global::BlueHeart>().Length; } catch { }
@@ -962,14 +984,14 @@ public class CiDiag : MonoBehaviour
         SpriteRenderer selfSr = m.GetComponent<SpriteRenderer>();
         if (CargoAnchor >= 1)
         {
-            if (ts != null && ts.sprite != null && (CargoAnchor == 2 || ts.enabled))
+            if (CargoAnchor == 2 && ts != null && ts.sprite != null)
             {
                 anchor = ts.bounds.center; ringTarget = pod; anchInfo = "pod"; ringTargetName = pod.name;
                 ringTopName = (pod.transform.parent != null) ? pod.transform.parent.name : "-";
                 podInfo = anchor.x.ToString("0.0") + "," + anchor.y.ToString("0.0")
                     + " sz" + ts.bounds.size.x.ToString("0.0") + "x" + ts.bounds.size.y.ToString("0.0");
             }
-            else if (selfSr != null && selfSr.enabled && selfSr.sprite != null)
+            else if (selfSr != null && selfSr.sprite != null)
             {
                 anchor = selfSr.bounds.center; ringTarget = m.transform; anchInfo = "self";
                 ringTargetName = m.name; ringTopName = "-";
@@ -997,7 +1019,7 @@ public class CiDiag : MonoBehaviour
         // 圆心就是物体原点，位置由 C# 每帧直接摆在货的可见中心，半径仍跟原版 _DesiredDistance。
         if (sqRs != null) sqRs.enabled = false;
         EnsureCuRing(sqRs);
-        DrawCuRing(anchor, sqRs, sq);
+        DrawCuRing(anchor, sqRs, sq, m.GetComponent<BlueHeart>());
         try
         {
             UnityEngine.Rendering.Universal.Light2D l2 =
