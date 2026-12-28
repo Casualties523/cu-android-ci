@@ -602,10 +602,13 @@ SH_LIQ_OIL = _liq_shader(
     frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
                 fixed4 surf = tex2D(%s, surfUV);
                 float mask = tex2D(%s, i.uv).w;
-                fixed3 col = surf.rgb * i.color.rgb * 2.0;
+                // 原版 oil 在取完图之后还要按 4 格一层做一次随机插值再乘上去（u_xlat1.x），
+                // 油面那层层游动的深浅全靠它；只乘 2 的话就是一整块不会动的死黑。
+                float n = ciNoise(i.uv * 4.0 + float2(0.0, -t * 0.015));
+                fixed3 col = surf.rgb * i.color.rgb * 2.0 * (0.45 + 1.10 * n);
                 float a = mask * (0.95 + 0.05 * surf.b) * (0.5 + 0.5 * mask) * i.color.a;
                 if (a <= 0.002) discard;
-                return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
+                return fixed4(col, saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
 
 # 树液：偏琥珀色（G 0.4598 / B 0.1085），alpha 0.9 + 0.1*贴图蓝
 SH_LIQ_SAP = _liq_shader(
@@ -628,12 +631,21 @@ SH_LIQ_ALGAE = _liq_shader(
     frag=r'''                float2 surfUV = ciSurfUV(suv, i.uv, t);
                 fixed4 surf = tex2D(%s, surfUV);
                 float mask = tex2D(%s, i.uv).w;
-                float pulse = ciSparkle(i.world.xy, t * 0.3);
+                // 原版"荧光"是逐格整颗点亮（_TimeParameters.x*0.3 驱动格内圆点游走），
+                // 亮格直接加到 G≈6；之前那版只在格线附近点一下，实机看着跟清水没差别。
+                float2 cc = floor(i.world.xy);
+                float2 fp = frac(i.world.xy);
+                float2 ph = float2(ciHash((uint)(int)cc.x, (uint)(int)cc.y),
+                                   ciHash((uint)(int)cc.y + 7919u, (uint)(int)cc.x + 1069u));
+                float2 ctr = float2(0.5, 0.5)
+                           + (ph - 0.5) * 0.45 * float2(sin(t * 0.3 + ph.x * 6.2831853),
+                                                         cos(t * 0.3 + ph.y * 6.2831853));
+                float glow = (length(fp - ctr) < 0.17) ? 1.0 : 0.0;
                 fixed3 col = (surf.rgb * fixed3(0.54, 1.51, 0.63)
-                              + pulse * fixed3(0.656393588, 5.99215698, 0.254383892)) * i.color.rgb;
-                float a = mask * max(pulse, 0.8 + 0.2 * surf.b) * i.color.a;
+                              + glow * fixed3(0.656393588, 5.99215698, 0.254383892)) * i.color.rgb;
+                float a = mask * max(glow, 0.8 + 0.2 * surf.b) * i.color.a;
                 if (a <= 0.002) discard;
-                return fixed4(ciShapeLight(col, suv), saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
+                return fixed4(col, saturate(a));''' % (_LIQ_TEX1, _LIQ_TEX2))
 
 # 岩浆：世界坐标取贴图（0.025 缩放），法线图偏移 0.18，颜色 = 岩浆图 * max(受光, 自发光)，alpha 恒 1
 SH_LIQ_MAGMA = _liq_shader(
