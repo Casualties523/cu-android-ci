@@ -777,8 +777,6 @@ SH_BONUS = r'''Shader "%(NAME)s"
                     float2 cell = floor(d);
                     float2 f = frac(d);
                     float bestd = 9.0;
-                    float2 bestc = float2(0.5, 0.5);
-                    float bestr = 0.3;
                     for (int oy = -1; oy <= 1; oy++)
                     {
                         for (int ox = -1; ox <= 1; ox++)
@@ -786,17 +784,13 @@ SH_BONUS = r'''Shader "%(NAME)s"
                             float2 c = float2(ox, oy);
                             float2 h = float2(ciHash2(cell + c), ciHash2(cell + c + float2(17.0, 31.0)));
                             float2 ctr = c + h;
-                            float rad = 0.20 + 0.26 * h.y;
-                            float dd = length(f - ctr) - rad;
-                            if (dd < bestd) { bestd = dd; bestc = ctr; bestr = rad; }
+                            bestd = min(bestd, length(f - ctr));
                         }
                     }
-                    // 滴的实心区（边缘留一点柔化），以及滴心的径向方向
-                    drop = saturate(1.0 - saturate(bestd / 0.05));
-                    float2 g = normalize(f - bestc + float2(1e-4, 1e-4));
-                    // 滴内像一块凸透镜：越靠边缘折得越狠
-                    float bend = saturate(length(f - bestc) / max(bestr, 0.001));
-                    suv = uv - g * drop * bend * 0.010 * _DropletAmount;
+                    // 原版：滴半径 = 0.30 * _DropletAmount，边缘 0.15 格宽做 smoothstep 软边，
+                    // 出来的是一团"局部模糊"的水珠，不是一块色片。
+                    drop = saturate((0.30 * saturate(_DropletAmount) - bestd) / 0.15);
+                    drop = drop * drop * (3.0 - 2.0 * drop) * 0.77;
                 }
                 // 精神失常：缓慢扭动
                 if (_Insanity > 0.001)
@@ -807,7 +801,10 @@ SH_BONUS = r'''Shader "%(NAME)s"
 
                 // 模糊：_BlurIntensity 平时 0，泡水约 1.5，昏迷/缺氧更高。
                 // 13 抽样三环，半径按屏幕高度比例走，权重和为 1，不改变整体亮度。
-                float blur = saturate(_BlurIntensity / 3.0);
+                // 水珠的本质是"这块地方模糊掉"：原版把滴的遮罩和泡水模糊取较大值，
+                // 一起驱动同一套 13 抽样的径向模糊。之前把滴做成染色色片，才会出现一片片
+                // 灰白色的圆饼盖住画面。
+                float blur = saturate(max(_BlurIntensity / 3.0, drop));
                 fixed4 c;
                 if (blur < 0.004)
                 {
@@ -815,7 +812,7 @@ SH_BONUS = r'''Shader "%(NAME)s"
                 }
                 else
                 {
-                    float r = blur * 0.012;
+                    float r = blur * 0.014;
                     float2 ax = float2(r, 0);
                     float2 ay = float2(0, r);
                     float2 dg = float2(r, r) * 0.7071;
@@ -845,11 +842,13 @@ SH_BONUS = r'''Shader "%(NAME)s"
                     c.rgb *= 1.0 - saturate(_HungerIntensity) * 0.55 * vig;
                 }
                 // 水滴本体：滴内染液体颜色 + 左上缘一道高光，强度跟 _DropletAmount 一起淡掉
-                if (_DropletAmount > 0.001 && drop > 0.001)
+                if (drop > 0.001)
                 {
+                    // 原版只是把液体颜色"乘"上去（水=白色等于不变），水珠靠模糊+折射存在，
+                    // 不会把画面提亮成灰白。
                     float3 tint = (dropTint.r > 0.02 || dropTint.g > 0.02 || dropTint.b > 0.02)
-                        ? dropTint : float3(0.75, 0.85, 0.95);
-                    c.rgb = lerp(c.rgb, c.rgb * 0.92 + tint * 0.22, drop * saturate(_DropletAmount) * 0.85);
+                        ? dropTint : float3(1.0, 1.0, 1.0);
+                    c.rgb = lerp(c.rgb, c.rgb * tint, drop * 0.5);
                 }
                 return c;
             }
