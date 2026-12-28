@@ -733,6 +733,11 @@ SH_BONUS = r'''Shader "%(NAME)s"
             float _WaterAmount;
             float _Brightness;
 
+            float ciHash2 (float2 p)
+            {
+                return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+            }
+
             v2f vert (appdata v)
             {
                 v2f o;
@@ -746,11 +751,40 @@ SH_BONUS = r'''Shader "%(NAME)s"
                 float2 uv = i.uv;
                 float2 texel = _CuScreenSize.zw;
 
-                // 水滴/血滴折射：极小幅推一下 uv
+                // 上岸后挂在镜头上的水珠：原版 BonusPass 用的是"按屏幕比例切 10 格 + 每格随机
+                // 一颗滴"的 voronoi，滴内把画面往外折一点并染上液体颜色，靠 _DropletAmount 随
+                // 时间淡出。以前的写法只是拿噪声推一下 uv，而且染色的 alpha 取的是液体色 a
+                // （世界液体色里 a 基本是 0），所以画面上等于什么都没发生。
+                float2 suv = uv;
+                float drop = 0.0;
+                float3 dropTint = _DropletColor.rgb;
                 if (_DropletAmount > 0.001)
                 {
-                    float n = tex2D(_GraphTex, uv * 3.0 + _DropletNoise).r;
-                    uv += (n - 0.5) * _DropletAmount * 0.015;
+                    float2 asp = float2(1.0, _ScreenParams.y / max(_ScreenParams.x, 1.0));
+                    float2 d = (uv * asp + _DropletNoise) * 10.0;
+                    float2 cell = floor(d);
+                    float2 f = frac(d);
+                    float bestd = 9.0;
+                    float2 bestc = float2(0.5, 0.5);
+                    float bestr = 0.3;
+                    for (int oy = -1; oy <= 1; oy++)
+                    {
+                        for (int ox = -1; ox <= 1; ox++)
+                        {
+                            float2 c = float2(ox, oy);
+                            float2 h = float2(ciHash2(cell + c), ciHash2(cell + c + float2(17.0, 31.0)));
+                            float2 ctr = c + h;
+                            float rad = 0.20 + 0.26 * h.y;
+                            float dd = length(f - ctr) - rad;
+                            if (dd < bestd) { bestd = dd; bestc = ctr; bestr = rad; }
+                        }
+                    }
+                    // 滴的实心区（边缘留一点柔化），以及滴心的径向方向
+                    drop = saturate(1.0 - saturate(bestd / 0.05));
+                    float2 g = normalize(f - bestc + float2(1e-4, 1e-4));
+                    // 滴内像一块凸透镜：越靠边缘折得越狠
+                    float bend = saturate(length(f - bestc) / max(bestr, 0.001));
+                    suv = uv - g * drop * bend * 0.010 * _DropletAmount;
                 }
                 // 精神失常：缓慢扭动
                 if (_Insanity > 0.001)
@@ -765,7 +799,7 @@ SH_BONUS = r'''Shader "%(NAME)s"
                 fixed4 c;
                 if (blur < 0.004)
                 {
-                    c = tex2D(_MainTex, uv);
+                    c = tex2D(_MainTex, suv);
                 }
                 else
                 {
@@ -774,14 +808,15 @@ SH_BONUS = r'''Shader "%(NAME)s"
                     float2 ay = float2(0, r);
                     float2 dg = float2(r, r) * 0.7071;
 
-                    c  = tex2D(_MainTex, uv) * 0.20;
-                    c += (tex2D(_MainTex, uv + ax * 0.45) + tex2D(_MainTex, uv - ax * 0.45)
-                        + tex2D(_MainTex, uv + ay * 0.45) + tex2D(_MainTex, uv - ay * 0.45)) * 0.09;
-                    c += (tex2D(_MainTex, uv + ax) + tex2D(_MainTex, uv - ax)
-                        + tex2D(_MainTex, uv + ay) + tex2D(_MainTex, uv - ay)) * 0.05;
-                    c += (tex2D(_MainTex, uv + dg) + tex2D(_MainTex, uv - dg)
-                        + tex2D(_MainTex, uv + float2(dg.x, -dg.y))
-                        + tex2D(_MainTex, uv - float2(dg.x, -dg.y))) * 0.06;
+                    float2 b = suv;
+                    c  = tex2D(_MainTex, b) * 0.20;
+                    c += (tex2D(_MainTex, b + ax * 0.45) + tex2D(_MainTex, b - ax * 0.45)
+                        + tex2D(_MainTex, b + ay * 0.45) + tex2D(_MainTex, b - ay * 0.45)) * 0.09;
+                    c += (tex2D(_MainTex, b + ax) + tex2D(_MainTex, b - ax)
+                        + tex2D(_MainTex, b + ay) + tex2D(_MainTex, b - ay)) * 0.05;
+                    c += (tex2D(_MainTex, b + dg) + tex2D(_MainTex, b - dg)
+                        + tex2D(_MainTex, b + float2(dg.x, -dg.y))
+                        + tex2D(_MainTex, b - float2(dg.x, -dg.y))) * 0.06;
                 }
 
                 // 生病：偏绿发灰
@@ -797,11 +832,12 @@ SH_BONUS = r'''Shader "%(NAME)s"
                     float vig = saturate(dot(v, v) * 3.2);
                     c.rgb *= 1.0 - saturate(_HungerIntensity) * 0.55 * vig;
                 }
-                // 水滴挂在镜头上：掺一点 _DropletColor
-                if (_DropletColor.a > 0.001)
+                // 水滴本体：滴内染液体颜色 + 左上缘一道高光，强度跟 _DropletAmount 一起淡掉
+                if (_DropletAmount > 0.001 && drop > 0.001)
                 {
-                    float n2 = tex2D(_GraphTex, uv * 2.0 + _DropletNoise * 0.5).r;
-                    c.rgb = lerp(c.rgb, _DropletColor.rgb, saturate((n2 - 0.55) * 3.0) * _DropletColor.a * 0.5);
+                    float3 tint = (dropTint.r > 0.02 || dropTint.g > 0.02 || dropTint.b > 0.02)
+                        ? dropTint : float3(0.75, 0.85, 0.95);
+                    c.rgb = lerp(c.rgb, c.rgb * 0.92 + tint * 0.22, drop * saturate(_DropletAmount) * 0.85);
                 }
                 return c;
             }
