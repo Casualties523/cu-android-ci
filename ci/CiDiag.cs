@@ -127,8 +127,31 @@ public class CiDiag : MonoBehaviour
         entries.Add(new Entry { msg = msg, stack = stack, type = type });
     }
 
+    private static bool ciFrictionDone;
+
+    // 卡腿：布娃娃的腿脚是独立刚体，摩擦 0.4（Limb 材质）。钻进两格宽的竖井时，
+    // 腿/脚蹭到洞壁就被钩住，人悬在洞里下不去，才需要挖三格。原来的人只要两格。
+    // 这里把角色（含全部肢体）的碰撞体统一换成 0 摩擦，让腿顺着洞壁滑下去。
+    // 碰撞盒尺寸、宽高、位置一律不动。
+    internal static void ZeroBodyFriction()
+    {
+        if (ciFrictionDone) return;
+        PlayerCamera cam = PlayerCamera.main;
+        if (cam == null || cam.body == null) return;
+        ciFrictionDone = true;
+        PhysicsMaterial2D slick = new PhysicsMaterial2D("CiSlick");
+        slick.friction = 0f;
+        slick.bounciness = 0f;
+        Collider2D[] cols = cam.body.GetComponentsInChildren<Collider2D>(true);
+        for (int i = 0; i < cols.Length; i++)
+        {
+            if (cols[i] != null) cols[i].sharedMaterial = slick;
+        }
+    }
+
     private void Update()
     {
+        try { ZeroBodyFriction(); } catch { }
         HandlePanelGesture();
         try { ScanCargo(); } catch { }
 
