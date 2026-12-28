@@ -184,7 +184,13 @@ CMD_INSERT = """\t\t// %s 召唤指令：多指手势全部弃用，诊断/模�
 \t\t\t\tLogToConsole("rad force " + (ciR < 0f ? "off" : ciR.ToString("0.00")));
 \t\t\t\treturn;
 \t\t\t}
-\t\t\tif (ciSub == "cargo")\n\t\t\t{\n\t\t\t\t// cu cargo 0|1|2|3|5 —— 货物本体不显示的现场 A/B：1=本体排序顶到最前，2=关掉 WallHole 背景板，3=本体材质换 Sprites/Default，5=环心顶到钻机可见中心，0=复原\n\t\t\t\tint ciM = 0;\n\t\t\t\tif (args.Length >= 3) int.TryParse(args[2], out ciM);\n\t\t\t\tLogToConsole("cargo " + global::CiDiag.SetCargoMode(ciM));\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (ciSub == "ring")\n\t\t\t{\n\t\t\t\t// cu ring dx dy —— 环心现场微调（推 Square 的 localPosition）\n\t\t\t\t// cu ring off/on  —— 单独关掉 Square 这一支，验证"屏幕上的环到底是不是它画的"\n\t\t\t\tif (ciVal == "off" || ciVal == "on")\n\t\t\t\t{\n\t\t\t\t\tglobal::CiDiag.RingDraw = (ciVal == "on");\n\t\t\t\t\tLogToConsole("ring draw " + (global::CiDiag.RingDraw ? "on" : "off"));\n\t\t\t\t\treturn;\n\t\t\t\t}\n\t\t\t\tfloat ciX = 0f, ciY = 0f;\n\t\t\t\tif (args.Length >= 4)\n\t\t\t\t{\n\t\t\t\t\tfloat.TryParse(args[2], out ciX);\n\t\t\t\t\tfloat.TryParse(args[3], out ciY);\n\t\t\t\t}\n\t\t\t\tLogToConsole("ring " + global::CiDiag.NudgeRing(ciX, ciY));\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (ciSub == "light")\n\t\t\t{\n\t\t\t\tglobal::CiDiag.LightOff = !ciWant;\n\t\t\t\tLogToConsole("cargo light " + (global::CiDiag.LightOff ? "off" : "on"));\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (ciSub == "liq")
+\t\t\tif (ciSub == "cargo")\n\t\t\t{\n\t\t\t\t// cu cargo 0|1|2|3|5 —— 货物本体不显示的现场 A/B：1=本体排序顶到最前，2=关掉 WallHole 背景板，3=本体材质换 Sprites/Default，5=环心顶到钻机可见中心，0=复原\n\t\t\t\tint ciM = 0;\n\t\t\t\tif (args.Length >= 3) int.TryParse(args[2], out ciM);\n\t\t\t\tLogToConsole("cargo " + global::CiDiag.SetCargoMode(ciM));\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (ciSub == "ring")\n\t\t\t{\n\t\t\t\t// cu ring dx dy —— 环心现场微调（推 Square 的 localPosition）\n\t\t\t\t// cu ring off/on  —— 单独关掉 Square 这一支，验证"屏幕上的环到底是不是它画的"\n\t\t\t\tif (ciVal == "off" || ciVal == "on")\n\t\t\t\t{\n\t\t\t\t\tglobal::CiDiag.RingDraw = (ciVal == "on");\n\t\t\t\t\tLogToConsole("ring draw " + (global::CiDiag.RingDraw ? "on" : "off"));\n\t\t\t\t\treturn;\n\t\t\t\t}\n\t\t\t\tfloat ciX = 0f, ciY = 0f;\n\t\t\t\tif (args.Length >= 4)\n\t\t\t\t{\n\t\t\t\t\tfloat.TryParse(args[2], out ciX);\n\t\t\t\t\tfloat.TryParse(args[3], out ciY);\n\t\t\t\t}\n\t\t\t\tLogToConsole("ring " + global::CiDiag.NudgeRing(ciX, ciY));\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (ciSub == "col")
+\t\t\t{
+\t\t\t\t// cu col —— 打印当前角色碰撞体与视觉主体的实际对齐（身高/盒子/脚底/格数）
+\t\t\t\tLogToConsole(global::CiDiag.PlyColLine());
+\t\t\t\treturn;
+\t\t\t}
+\t\t\tif (ciSub == "light")\n\t\t\t{\n\t\t\t\tglobal::CiDiag.LightOff = !ciWant;\n\t\t\t\tLogToConsole("cargo light " + (global::CiDiag.LightOff ? "off" : "on"));\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tif (ciSub == "liq")
 \t\t\t{
 \t\t\t\tint ciN = global::CiDiag.SetLiquidVisible(ciWant);
 \t\t\t\tLogToConsole("liquid particles " + (ciWant ? "on" : "off") + " n=" + ciN);

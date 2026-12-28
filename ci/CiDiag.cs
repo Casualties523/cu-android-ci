@@ -684,6 +684,55 @@ public class CiDiag : MonoBehaviour
     //   cu cargo 5  环心顶到钻机（那个白色锥体）的可见中心 —— 让波纹从货物上散开
     //   cu cargo 0  复原
     // 默认 7：环摆到蓝心自己的可见包围盒中心（它就是货），cu cargo 5 可切"顶到钻机"、6 切回原点对照。
+    // cu col —— 只读取值，不改任何东西：把"角色碰撞体 / 视觉主体 / 脚底 / 格数"一次打印出来，
+    // 用来判断某个角色的盒子是偏大偏小、还是整体上下错了位（1 格 = 1 世界单位）。
+    public static string PlyColLine()
+    {
+        try
+        {
+            if (PlayerCamera.main == null) return "col: no cam";
+            Body b = PlayerCamera.main.body;
+            if (b == null) return "col: no body";
+            BoxCollider2D c = b.col;
+            if (c == null) return "col " + b.gameObject.name + ": no box";
+            float origY = c.size.y / Mathf.Max(0.01f, 1f - 0.5f * b.crouchAmount);
+            bool has = false;
+            Bounds u = default(Bounds);
+            SpriteRenderer[] all = b.GetComponentsInChildren<SpriteRenderer>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] == null || all[i].sprite == null) continue;
+                if (!has) { u = all[i].bounds; has = true; }
+                else u.Encapsulate(all[i].bounds);
+            }
+            float boxBot = b.transform.position.y + c.offset.y - c.size.y * 0.5f;
+            float boxTop = b.transform.position.y + c.offset.y + c.size.y * 0.5f;
+            string r = "col " + b.gameObject.name
+                + " box=" + c.size.x.ToString("0.00") + "x" + c.size.y.ToString("0.00")
+                + " off=" + c.offset.x.ToString("0.00") + "," + c.offset.y.ToString("0.00")
+                + " orig=" + origY.ToString("0.00")
+                + " er=" + c.edgeRadius.ToString("0.00")
+                + " en=" + (c.enabled ? "on" : "off")
+                + " stand=" + (b.standing ? "1" : "0")
+                + " cr=" + b.crouchAmount.ToString("0.00")
+                + " bot=" + boxBot.ToString("0.00") + " top=" + boxTop.ToString("0.00");
+            if (has)
+            {
+                r += " vis=" + u.size.x.ToString("0.00") + "x" + u.size.y.ToString("0.00")
+                    + " vbot=" + u.min.y.ToString("0.00") + " vtop=" + u.max.y.ToString("0.00")
+                    + " dv=" + (u.size.y / Mathf.Max(0.01f, c.size.y)).ToString("0.00")
+                    + " db=" + (u.min.y - boxBot).ToString("0.00");
+            }
+            else r += " vis=-";
+            r += " pos=" + b.transform.position.x.ToString("0.0") + "," + b.transform.position.y.ToString("0.0");
+            return r;
+        }
+        catch (System.Exception e)
+        {
+            return "col err " + e.GetType().Name;
+        }
+    }
+
     public static int CargoMode = 7;
     static int cargoOrigOrder = int.MinValue;
     static string cargoOrigLayer;
