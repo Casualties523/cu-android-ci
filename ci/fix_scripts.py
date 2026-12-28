@@ -20,17 +20,6 @@ for path in sorted(glob.glob(os.path.join(root, "*.cs"))):
         "\t\t\t\t\tforeach (Transform item in item.transform)\n\t\t\t\t\t{\n\t\t\t\t\t\tif (item.TryGetComponent<Item>(out var component))",
         "\t\t\t\t\tforeach (Transform child in item.transform)\n\t\t\t\t\t{\n\t\t\t\t\t\tif (child.TryGetComponent<Item>(out var component))",
     )
-    # 3. 抬腿上台阶：净空探测原本从撞点上方 1 格起、探整身高（Dune 5.2 格），
-    #    等于要求头顶再多两格空腔，矮洞里谁都上不去（表现为"卡脚"）。
-    #    只把探测长度按台阶高度让出 1 格，碰撞盒尺寸一点不动。
-    out = out.replace(
-        "raycastHit2D.point + new Vector2(vector.x * 0.5f, 1f), Vector2.up, col.size.y,",
-        "raycastHit2D.point + new Vector2(vector.x * 0.5f, 1f), Vector2.up, col.size.y - 1f,",
-    )
-    out = out.replace(
-        "raycastHit2D.point + new Vector2(vector.x * -0.5f, 1f), Vector2.up, col.size.y,",
-        "raycastHit2D.point + new Vector2(vector.x * -0.5f, 1f), Vector2.up, col.size.y - 1f,",
-    )
     if out != src:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(out)
