@@ -20,6 +20,17 @@ for path in sorted(glob.glob(os.path.join(root, "*.cs"))):
         "\t\t\t\t\tforeach (Transform item in item.transform)\n\t\t\t\t\t{\n\t\t\t\t\t\tif (item.TryGetComponent<Item>(out var component))",
         "\t\t\t\t\tforeach (Transform child in item.transform)\n\t\t\t\t\t{\n\t\t\t\t\t\tif (child.TryGetComponent<Item>(out var component))",
     )
+    # 3) 卡腿：站宽 1.6 + 圆角 0.1 => 实际外廓 1.8，两格洞只剩 0.1/边的余量，
+    #    人挖开脚下两格后吊在洞里下不去，要再挖一格。这里圆角抹平、站宽收到 1.5。
+    old_col = "\t\torigColSize = col.size;"
+    new_col = (
+        "\t\t// CiFix: 站宽 1.6->1.5、圆角抹平（两格洞余量 0.1/边 -> 0.25/边）\n"
+        "\t\tcol.edgeRadius = 0f;\n"
+        "\t\tcol.size = new Vector2(1.5f, col.size.y);\n"
+        "\t\torigColSize = col.size;"
+    )
+    if old_col in out:
+        out = out.replace(old_col, new_col, 1)
     if out != src:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(out)

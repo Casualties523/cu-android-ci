@@ -127,31 +127,8 @@ public class CiDiag : MonoBehaviour
         entries.Add(new Entry { msg = msg, stack = stack, type = type });
     }
 
-    private static bool ciFrictionDone;
-
-    // 卡腿：布娃娃的腿脚是独立刚体，摩擦 0.4（Limb 材质）。钻进两格宽的竖井时，
-    // 腿/脚蹭到洞壁就被钩住，人悬在洞里下不去，才需要挖三格。原来的人只要两格。
-    // 这里把角色（含全部肢体）的碰撞体统一换成 0 摩擦，让腿顺着洞壁滑下去。
-    // 碰撞盒尺寸、宽高、位置一律不动。
-    internal static void ZeroBodyFriction()
-    {
-        if (ciFrictionDone) return;
-        PlayerCamera cam = PlayerCamera.main;
-        if (cam == null || cam.body == null) return;
-        ciFrictionDone = true;
-        PhysicsMaterial2D slick = new PhysicsMaterial2D("CiSlick");
-        slick.friction = 0f;
-        slick.bounciness = 0f;
-        Collider2D[] cols = cam.body.GetComponentsInChildren<Collider2D>(true);
-        for (int i = 0; i < cols.Length; i++)
-        {
-            if (cols[i] != null) cols[i].sharedMaterial = slick;
-        }
-    }
-
     private void Update()
     {
-        try { ZeroBodyFriction(); } catch { }
         HandlePanelGesture();
         try { ScanCargo(); } catch { }
 
@@ -709,6 +686,45 @@ public class CiDiag : MonoBehaviour
     // 默认 7：环摆到蓝心自己的可见包围盒中心（它就是货），cu cargo 5 可切"顶到钻机"、6 切回原点对照。
     // cu col —— 只读取值，不改任何东西：把"角色碰撞体 / 视觉主体 / 脚底 / 格数"一次打印出来，
     // 用来判断某个角色的盒子是偏大偏小、还是整体上下错了位（1 格 = 1 世界单位）。
+    public static string GapLine()
+    {
+        try
+        {
+            if (PlayerCamera.main == null) return "gap: no cam";
+            Body b = PlayerCamera.main.body;
+            if (b == null) return "gap: no body";
+            BoxCollider2D c = b.col;
+            if (c == null) return "gap: no box";
+            int mask = LayerMask.GetMask("Ground");
+            float px = b.transform.position.x;
+            float yBox = b.transform.position.y + c.offset.y;
+            float yBot = yBox - c.size.y * 0.5f;
+            string r = "gap";
+            float[] ys = new float[] { yBox, yBot + 0.1f, yBot - 0.6f };
+            for (int i = 0; i < ys.Length; i++)
+            {
+                RaycastHit2D hr = Physics2D.Raycast(new Vector2(px, ys[i]), Vector2.right, 4f, mask);
+                RaycastHit2D hl = Physics2D.Raycast(new Vector2(px, ys[i]), Vector2.left, 4f, mask);
+                float dr = hr ? hr.distance : 4f;
+                float dl = hl ? hl.distance : 4f;
+                r += " " + dr.ToString("0.00") + "/" + dl.ToString("0.00");
+            }
+            r += " w=" + (c.size.x + 2f * c.edgeRadius).ToString("0.00");
+            int sim = 0, tot = 0;
+            Collider2D[] cols = b.GetComponentsInChildren<Collider2D>(true);
+            for (int i = 0; i < cols.Length; i++)
+            {
+                if (cols[i] == null) continue;
+                tot++;
+                Rigidbody2D rb2 = cols[i].attachedRigidbody;
+                if (rb2 != null && rb2.simulated && rb2.gameObject != b.gameObject) sim++;
+            }
+            r += " sim=" + sim + "/" + tot + " vy=" + b.rb.velocity.y.ToString("0.0");
+            return r;
+        }
+        catch (System.Exception e) { return "gap err " + e.GetType().Name; }
+    }
+
     public static string PlyColLine()
     {
         try
@@ -1705,6 +1721,7 @@ public class CiDiag : MonoBehaviour
         try { lines.Add("console " + ConsoleReport + "   " + ConsoleToggleReport); } catch { }
         try { lines.Add(RadLine()); } catch { }
         try { lines.Add("cargo " + CargoReport); } catch { }
+        try { lines.Add(GapLine()); } catch { }
         try { lines.Add(PlyColLine()); } catch { }
         try { lines.Add("ui " + UiReport); } catch { }
         try { lines.Add(GenLine()); } catch { }
