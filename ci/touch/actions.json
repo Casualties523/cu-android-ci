@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "note": "触屏动作表。zh/short 取自游戏语言包 other.gameset<动作>（1.0.2 官方中文），key 是原版默认键（仅作展示，运行期一律问 KeyBinds.GetBind）。kind: hold=按住型 toggle=开关型 cycle=循环型。preset_reference 的 x/y 是归一化坐标（y 从屏幕顶上算），source=2304*(参考图 2340x1080)，size 是直径系数的一半（直径=size*2*短边）。",
+  "actions": [
+    { "id": "jump",            "zh": "跳跃",             "short": "跳",  "key": "Space",      "kind": "hold" },
+    { "id": "left",            "zh": "向左移动",         "short": "左",  "key": "A",          "kind": "hold" },
+    { "id": "right",           "zh": "向右移动",         "short": "右",  "key": "D",          "kind": "hold" },
+    { "id": "down",            "zh": "蹲下",             "short": "蹲",  "key": "S",          "kind": "hold" },
+    { "id": "up",              "zh": "向上移动",         "short": "上",  "key": "W",          "kind": "hold" },
+    { "id": "attack",          "zh": "挥击",             "short": "挥",  "key": "Mouse0",     "kind": "hold" },
+    { "id": "iteminteract",    "zh": "互动/取消",        "short": "互",  "key": "Mouse1",     "kind": "hold" },
+    { "id": "throw",           "zh": "投掷",             "short": "丢",  "key": "T",          "kind": "hold" },
+    { "id": "switchhands",     "zh": "切换左右手物品",   "short": "换手", "key": "Q",          "kind": "hold" },
+    { "id": "ragdoll",         "zh": "布娃娃",           "short": "瘫",  "key": "X",          "kind": "hold" },
+    { "id": "woundview",       "zh": "医疗面板",         "short": "医疗", "key": "R",          "kind": "hold" },
+    { "id": "craft",           "zh": "制作菜单",         "short": "制作", "key": "C",          "kind": "hold" },
+    { "id": "favourite",       "zh": "收藏物品",         "short": "收藏", "key": "F",          "kind": "hold" },
+    { "id": "customizeitem",   "zh": "自定义物品",       "short": "定",  "key": "N",          "kind": "hold" },
+    { "id": "toggleinventory", "zh": "打开/关闭背包",    "short": "背包", "key": "Tab",        "kind": "hold" },
+    { "id": "speed1",          "zh": "切换到常速",       "short": "常速", "key": "Alpha1",     "kind": "hold" },
+    { "id": "speed2",          "zh": "切换到快速",       "short": "快速", "key": "Alpha2",     "kind": "hold" },
+    { "id": "speed3",          "zh": "切换到极速",       "short": "极速", "key": "Alpha3",     "kind": "hold" },
+    { "id": "expanddesc",      "zh": "展开物品描述",     "short": "展开", "key": "LeftShift",  "kind": "hold" },
+    { "id": "altview",         "zh": "聚焦显示物品",     "short": "常亮", "key": "LeftCtrl",   "kind": "toggle" },
+    { "id": "bark",            "zh": "吠叫",             "short": "叫卖", "key": "B",          "kind": "hold" },
+    { "id": "console",         "zh": "打开/关闭调试控制台", "short": "控制台", "key": "BackQuote", "kind": "hold" },
+    { "id": "pause",           "zh": "暂停",             "short": "设置", "key": "Escape",     "kind": "hold" },
+    { "id": "marksmanrack",    "zh": "（枪械精通技能）拉动枪栓", "short": "拉栓", "key": "E",  "kind": "hold" },
+    { "id": "marksmanunload",  "zh": "（枪械精通技能）取出弹匣", "short": "弹夹", "key": "G",  "kind": "hold" }
+  ],
+  "virtuals": [
+    { "id": "cyclespeed", "zh": "加速时间", "short": ">", "kind": "cycle",
+      "note": "点一下 1x -> 5x -> 20x -> 1x，标签读 PlayerCamera.main.curTimeScale，显示 > / >> / >>>" },
+    { "id": "raw:Return", "zh": "回车", "short": "OK", "kind": "hold",
+      "note": "原版 Enter 只在控制台提交里用（ConsoleScript），不是 KeyBind 动作" }
+  ],
+  "zoom": {
+    "id": "zoom", "zh": "放大", "short": "放大", "kind": "toggle",
+    "note": "视野缩放 = 相机 orthographicSize，不是 KeyBind，需要在触屏层直接改相机；尚未实现"
+  },
+  "preset_reference": [
+    { "act": "pause",           "x": 0.033, "y": 0.156, "size": 0.050, "mode": 0 },
+    { "act": "toggleinventory", "x": 0.026, "y": 0.301, "size": 0.050, "mode": 0 },
+    { "act": "woundview",       "x": 0.024, "y": 0.458, "size": 0.050, "mode": 0 },
+    { "act": "altview",         "x": 0.024, "y": 0.593, "size": 0.050, "mode": 1 },
+    { "act": "attack",          "x": 0.120, "y": 0.394, "size": 0.070, "mode": 0 },
+    { "act": "iteminteract",    "x": 0.208, "y": 0.394, "size": 0.070, "mode": 0 },
+    { "act": "throw",           "x": 0.229, "y": 0.611, "size": 0.055, "mode": 0 },
+    { "act": "switchhands",     "x": 0.229, "y": 0.755, "size": 0.055, "mode": 0 },
+    { "act": "zoom",            "x": 0.408, "y": 0.682, "size": 0.055, "mode": 1 },
+    { "act": "jump",            "x": 0.707, "y": 0.639, "size": 0.075, "mode": 0 },
+    { "act": "left",            "x": 0.836, "y": 0.782, "size": 0.045, "mode": 0 },
+    { "act": "right",           "x": 0.912, "y": 0.782, "size": 0.045, "mode": 0 },
+    { "act": "cyclespeed",      "x": 0.812, "y": 0.069, "size": 0.045, "mode": 2 },
+    { "act": "raw:Return",      "x": 0.955, "y": 0.211, "size": 0.045, "mode": 0 },
+    { "act": "marksmanrack",    "x": 0.812, "y": 0.336, "size": 0.048, "mode": 0 },
+    { "act": "craft",           "x": 0.955, "y": 0.352, "size": 0.048, "mode": 0 },
+    { "act": "marksmanunload",  "x": 0.812, "y": 0.451, "size": 0.048, "mode": 0 },
+    { "act": "bark",            "x": 0.955, "y": 0.468, "size": 0.048, "mode": 0 },
+    { "act": "ragdoll",         "x": 0.955, "y": 0.586, "size": 0.048, "mode": 0 }
+  ]
+}
