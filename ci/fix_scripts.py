@@ -24,9 +24,11 @@ for path in sorted(glob.glob(os.path.join(root, "*.cs"))):
     #    人挖开脚下两格后吊在洞里下不去，要再挖一格。这里圆角抹平、站宽收到 1.5。
     old_col = "\t\torigColSize = col.size;"
     new_col = (
-        "\t\t// CiFix: 碰撞盒按原版尺规定死——宽 1.5、圆角 0（两格洞 0.25/边余量），\n"
+        "\t\t// CiFix: 宽 1.5、圆角 0.1（原版值）。圆角必须保留：强制下蹲探测框用的是\n"
+        "\t\t// origColSize（不含圆角），真实外廓比它宽 2*edgeRadius，圆角清零后两者等宽，\n"
+        "\t\t// 人一贴墙探测框就碰到墙 -> 永久强制蹲；同时圆角还决定落地/贴墙/台阶三条探测距离\n"
         "\t\t// 身高按角色：Dune(charType 2)=5.0、Experiment(0)=4.8、Milky(1)=4.25（单位：格）\n"
-        "\t\tcol.edgeRadius = 0f;\n"
+        "\t\tcol.edgeRadius = 0.1f;\n"
         "\t\tfloat ciH = 5f;\n"
         "\t\tif (charType == 0) ciH = 4.8f;\n"
         "\t\telse if (charType == 1) ciH = 4.25f;\n"
