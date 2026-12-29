@@ -34,37 +34,39 @@ public class CuTouch : MonoBehaviour
         public string label;
         public Vector2 pos;
         public float size;
+        public float aspect = 1f;   // 宽/高：默认正方格，跳跃键是宽格
         public int mode;   // 0=按住型（手指按着才算按） 1=开关型（点一下锁住，再点一下松开）
     }
 
     private static readonly Btn[] defs = new Btn[]
     {
+        // 落点全部按参考版截图归一化量出来的（x/2340, y/1080），默认尺寸按参考版键框 ~119px 反推
         // 摇杆（外方框 + 中间小方块，按住拖出去输出方向）
-        new Btn { act = "stick",           label = "",   pos = new Vector2(0.145f, 0.645f), size = 0.098f },
+        new Btn { act = "stick",           label = "",         pos = new Vector2(0.166f, 0.766f), size = 0.105f },
         // 左列
-        new Btn { act = "pause",           label = "设置", pos = new Vector2(0.052f, 0.165f), size = 0.048f },
-        new Btn { act = "toggleinventory", label = "背包", pos = new Vector2(0.052f, 0.318f), size = 0.048f },
-        new Btn { act = "woundview",       label = "医疗面板", pos = new Vector2(0.054f, 0.492f), size = 0.046f },
-        new Btn { act = "altview",         label = "常亮物品", pos = new Vector2(0.052f, 0.606f), size = 0.046f, mode = 1 },
-        // 中左：左右键
-        new Btn { act = "attack",          label = "左键", pos = new Vector2(0.120f, 0.421f), size = 0.052f },
-        new Btn { act = "iteminteract",    label = "右键", pos = new Vector2(0.212f, 0.421f), size = 0.052f },
+        new Btn { act = "pause",           label = "设置",     pos = new Vector2(0.039f, 0.186f), size = 0.055f },
+        new Btn { act = "toggleinventory", label = "背包",     pos = new Vector2(0.039f, 0.380f), size = 0.055f },
+        new Btn { act = "woundview",       label = "医疗面板", pos = new Vector2(0.039f, 0.562f), size = 0.055f },
+        new Btn { act = "altview",         label = "聚焦",     pos = new Vector2(0.039f, 0.701f), size = 0.055f, mode = 1 },
+        // 中左：左右键（参考版两颗最大的键）
+        new Btn { act = "attack",          label = "左键",     pos = new Vector2(0.127f, 0.498f), size = 0.066f },
+        new Btn { act = "iteminteract",    label = "右键",     pos = new Vector2(0.216f, 0.498f), size = 0.066f },
         // 中下
-        new Btn { act = "throw",           label = "丢物品", pos = new Vector2(0.290f, 0.626f), size = 0.048f },
-        new Btn { act = "switchhands",     label = "切换手", pos = new Vector2(0.290f, 0.748f), size = 0.048f },
-        new Btn { act = "zoomview",        label = "放大", pos = new Vector2(0.503f, 0.772f), size = 0.046f },
-        // 右下
-        new Btn { act = "jump",            label = "跳跃键", pos = new Vector2(0.845f, 0.757f), size = 0.072f },
+        new Btn { act = "throw",           label = "丢物品",   pos = new Vector2(0.296f, 0.759f), size = 0.055f },
+        new Btn { act = "switchhands",     label = "切换手",   pos = new Vector2(0.297f, 0.905f), size = 0.055f },
+        new Btn { act = "zoomview",        label = "放大",     pos = new Vector2(0.498f, 0.950f), size = 0.055f },
+        // 右下：宽格 + 大三角箭头
+        new Btn { act = "jump",            label = "跳跃键",   pos = new Vector2(0.860f, 0.868f), size = 0.072f, aspect = 2.5f },
         // 右上 / 右列
-        new Btn { act = "favourite",       label = "收藏", pos = new Vector2(0.940f, 0.253f), size = 0.046f },
-        new Btn { act = "raw:Return",      label = "回车 OK", pos = new Vector2(0.940f, 0.166f), size = 0.046f },
-        new Btn { act = "marksmanrack",    label = "拉栓", pos = new Vector2(0.884f, 0.352f), size = 0.046f },
-        new Btn { act = "craft",           label = "制作面板", pos = new Vector2(0.952f, 0.352f), size = 0.046f },
-        new Btn { act = "marksmanunload",  label = "弹夹", pos = new Vector2(0.884f, 0.487f), size = 0.046f },
-        new Btn { act = "bark",            label = "叫卖", pos = new Vector2(0.952f, 0.487f), size = 0.046f },
-        new Btn { act = "ragdoll",         label = "布娃娃", pos = new Vector2(0.943f, 0.622f), size = 0.046f },
-        // 加速循环（1x -> 5x -> 20x）
-        new Btn { act = "cyclespeed",      label = ">", pos = new Vector2(0.952f, 0.900f), size = 0.042f },
+        new Btn { act = "cyclespeed",      label = ">",        pos = new Vector2(0.820f, 0.079f), size = 0.055f },
+        new Btn { act = "console",         label = "指令栏",   pos = new Vector2(0.878f, 0.086f), size = 0.055f },
+        new Btn { act = "favourite",       label = "收藏",     pos = new Vector2(0.822f, 0.222f), size = 0.055f },
+        new Btn { act = "raw:Return",      label = "回车 OK",  pos = new Vector2(0.937f, 0.222f), size = 0.055f },
+        new Btn { act = "marksmanrack",    label = "拉栓",     pos = new Vector2(0.882f, 0.344f), size = 0.055f },
+        new Btn { act = "craft",           label = "制作面板", pos = new Vector2(0.941f, 0.348f), size = 0.062f },
+        new Btn { act = "marksmanunload",  label = "弹夹",     pos = new Vector2(0.882f, 0.476f), size = 0.055f },
+        new Btn { act = "bark",            label = "叫卖",     pos = new Vector2(0.941f, 0.479f), size = 0.055f },
+        new Btn { act = "ragdoll",         label = "布娃娃",   pos = new Vector2(0.941f, 0.620f), size = 0.058f },
     };
 
     private static readonly Vector2[] defPos = new Vector2[defs.Length];
@@ -146,9 +148,23 @@ public class CuTouch : MonoBehaviour
         return -1;
     }
 
+    // 默认布局改一次就 +1：老存档里存过的旧落点会按"版本不符"整层重置一次
+    private const int LAYOUT_VER = 2;
+
     private static void LoadLayout()
     {
         CaptureDefaults();
+        if (PlayerPrefs.GetInt("cutouch.ver", 0) != LAYOUT_VER)
+        {
+            for (int i = 0; i < defs.Length; i++)
+            {
+                defs[i].pos = defPos[i];
+                defs[i].size = defSize[i];
+            }
+            PlayerPrefs.SetInt("cutouch.ver", LAYOUT_VER);
+            SaveLayout();
+            return;
+        }
         for (int i = 0; i < defs.Length; i++)
         {
             defs[i].pos.x = PlayerPrefs.GetFloat("cutouch." + defs[i].act + ".x", defPos[i].x);
@@ -169,6 +185,7 @@ public class CuTouch : MonoBehaviour
             PlayerPrefs.SetFloat("cutouch." + defs[i].act + ".s", defs[i].size);
             PlayerPrefs.SetInt("cutouch." + defs[i].act + ".m", defs[i].mode);
         }
+        PlayerPrefs.SetInt("cutouch.ver", LAYOUT_VER);
         PlayerPrefs.Save();
     }
 
@@ -302,7 +319,8 @@ public class CuTouch : MonoBehaviour
     private static Rect BtnRect(Btn b)
     {
         float d = Mathf.Min(Screen.width, Screen.height) * b.size * 2f;
-        return new Rect(b.pos.x * Screen.width - d * 0.5f, b.pos.y * Screen.height - d * 0.5f, d, d);
+        float w = d * Mathf.Max(1f, b.aspect);
+        return new Rect(b.pos.x * Screen.width - w * 0.5f, b.pos.y * Screen.height - d * 0.5f, w, d);
     }
 
     private static Rect GearRect()
@@ -397,6 +415,13 @@ public class CuTouch : MonoBehaviour
             ReleaseAll();
             appear = 0f;
             aimInit = false;   // 下次进场重新对准光标，别用上一局的残留位置
+            return;
+        }
+        // 打开设置页（或纯暂停）时整层收起：这时屏幕上只留系统光标，玩家点什么是什么
+        if (!InGame)
+        {
+            ReleaseAll();
+            appear = 0f;
             return;
         }
         appear = Mathf.Min(1f, appear + Time.unscaledDeltaTime / 0.8f);
@@ -698,8 +723,8 @@ public class CuTouch : MonoBehaviour
 
     private void DrawPlay()
     {
-        // 存档内常显：暂停、开设置页也不收（退出存档/读图才消失）
-        if (!WorldReady || appear <= 0.01f) return;
+        // 只在实际操控时出现：存档内、没暂停、没开设置页（编辑态走 DrawEdit）
+        if (!WorldReady || !InGame || appear <= 0.01f) return;
         Texture2D wt = WhiteTex();
 
         for (int i = 0; i < defs.Length; i++)
@@ -707,19 +732,80 @@ public class CuTouch : MonoBehaviour
             Rect r = BtnRect(defs[i]);
             if (defs[i].act == ACT_STICK) { DrawStick(r, wt); continue; }
             bool h = Held(defs[i].act);
-            BoxStyle(r, h ? 0.34f : 0.12f, h ? 0.95f : 0.62f, wt);
-            GUI.color = new Color(1f, 1f, 1f, appear);
-            string tx = LabelOf(defs[i]);
-            GUI.Label(r, tx, FitStyle(r, tx, 0.030f));
+            BorderOnly(r, h ? 6f : 3f, wt);
+            if (defs[i].act == "jump") { JumpArrow(r, wt); continue; }
+            ShadowLabel(r, LabelOf(defs[i]), FitStyle(r, LabelOf(defs[i]), 0.030f));
         }
         GUI.color = Color.white;
     }
 
-    // 统一方格：半透明底 + 3px 描边；held 时底更亮、边更实
+    // 只有描边，框里完全透明（参考版那层白底是它自己的模型，这里不要）
+    private void BorderOnly(Rect r, float t, Texture2D wt)
+    {
+        GUI.color = new Color(1f, 1f, 1f, appear);
+        GUI.DrawTexture(new Rect(r.x, r.y, r.width, t), wt);
+        GUI.DrawTexture(new Rect(r.x, r.y + r.height - t, r.width, t), wt);
+        GUI.DrawTexture(new Rect(r.x, r.y, t, r.height), wt);
+        GUI.DrawTexture(new Rect(r.x + r.width - t, r.y, t, r.height), wt);
+    }
+
+    // 文字不透明，加一层深色描影保证在亮地形上也看得清
+    private void ShadowLabel(Rect r, string tx, GUIStyle st)
+    {
+        if (string.IsNullOrEmpty(tx)) return;
+        float off = Mathf.Max(1.5f, st.fontSize * 0.06f);
+        GUI.color = new Color(0f, 0f, 0f, 0.75f * appear);
+        GUI.Label(new Rect(r.x + off, r.y + off, r.width, r.height), tx, st);
+        GUI.color = new Color(1f, 1f, 1f, appear);
+        GUI.Label(r, tx, st);
+    }
+
+    // 跳跃键：宽格里一个大三角箭头（照参考版），左边小字标签
+    private void JumpArrow(Rect r, Texture2D wt)
+    {
+        float h = r.height * 0.62f;
+        float w = h * 1.05f;
+        Rect tri = new Rect(r.x + r.width - w - r.width * 0.10f, r.y + (r.height - h) * 0.5f, w, h);
+        GUI.color = new Color(1f, 1f, 1f, appear);
+        GUI.DrawTexture(tri, TriTex(), ScaleMode.StretchToFill, true);
+        GUI.color = new Color(1f, 1f, 1f, appear);
+        GUIStyle st = FitStyle(new Rect(r.x, r.y, r.width * 0.52f, r.height), "跳跃键", 0.030f);
+        ShadowLabel(new Rect(r.x + r.width * 0.04f, r.y, r.width * 0.48f, r.height), "跳跃键", st);
+    }
+
+    private static Texture2D triTex;
+
+    private static Texture2D TriTex()
+    {
+        if (triTex != null) return triTex;
+        int s = 64;
+        triTex = new Texture2D(s, s, TextureFormat.RGBA32, false);
+        triTex.hideFlags = HideFlags.HideAndDontSave;
+        triTex.wrapMode = TextureWrapMode.Clamp;
+        for (int y = 0; y < s; y++)
+        {
+            // Texture 的 y=0 在底部；要"尖朝上"，底部最宽
+            float t = 1f - (float)y / (s - 1);           // 0 底 -> 1 顶
+            float half = 0.5f * (1f - t);
+            for (int x = 0; x < s; x++)
+            {
+                float u = Mathf.Abs((x + 0.5f) / s - 0.5f);
+                float a = Mathf.Clamp01((half - u) * s * 0.9f);
+                triTex.SetPixel(x, y, new Color(1f, 1f, 1f, a * 0.92f));
+            }
+        }
+        triTex.Apply();
+        return triTex;
+    }
+
+    // 半透明底 + 描边（只有编辑态/摇杆旋钮用得到，正式游玩态不用填充）
     private void BoxStyle(Rect r, float fillA, float lineA, Texture2D wt)
     {
-        GUI.color = new Color(1f, 1f, 1f, fillA * appear);
-        GUI.DrawTexture(r, wt, ScaleMode.StretchToFill, true);
+        if (fillA > 0.001f)
+        {
+            GUI.color = new Color(1f, 1f, 1f, fillA * appear);
+            GUI.DrawTexture(r, wt, ScaleMode.StretchToFill, true);
+        }
         GUI.color = new Color(1f, 1f, 1f, lineA * appear);
         float t = 3f;
         GUI.DrawTexture(new Rect(r.x, r.y, r.width, t), wt);
@@ -732,11 +818,11 @@ public class CuTouch : MonoBehaviour
     private void DrawStick(Rect r, Texture2D wt)
     {
         bool on = Mathf.Abs(stickOff.x) > 1f || Mathf.Abs(stickOff.y) > 1f;
-        BoxStyle(r, on ? 0.20f : 0.10f, on ? 0.85f : 0.55f, wt);
+        BorderOnly(r, on ? 6f : 3f, wt);
         float side = r.width * 0.42f;
         Vector2 c = new Vector2(r.x + r.width * 0.5f + stickOff.x, r.y + r.height * 0.5f + stickOff.y);
         Rect k = new Rect(c.x - side * 0.5f, c.y - side * 0.5f, side, side);
-        GUI.color = new Color(1f, 1f, 1f, 0.50f * appear);
+        GUI.color = new Color(1f, 1f, 1f, (on ? 0.26f : 0.14f) * appear);
         GUI.DrawTexture(k, wt, ScaleMode.StretchToFill, true);
         GUI.color = new Color(1f, 1f, 1f, 0.80f * appear);
         float t = 2f;
@@ -802,7 +888,7 @@ public class CuTouch : MonoBehaviour
                 GUI.color = new Color(1f, 1f, 1f, 0.45f);
                 GUI.DrawTexture(k, wt, ScaleMode.StretchToFill, true);
             }
-            else BoxStyle(r, 0.16f, 0.85f, wt);
+            else BoxStyle(r, 0.08f, 0.90f, wt);
             if (act)
             {
                 GUI.color = new Color(1f, 0.85f, 0.2f, 0.9f);
@@ -813,7 +899,7 @@ public class CuTouch : MonoBehaviour
             }
             GUI.color = Color.white;
             string tx = LabelOf(defs[i]);
-            GUI.Label(r, tx, FitStyle(r, tx, 0.030f));
+            ShadowLabel(r, tx, FitStyle(r, tx, 0.030f));
         }
 
         // 顶部提示
