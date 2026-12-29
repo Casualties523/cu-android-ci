@@ -53,21 +53,32 @@ public static class CuKeys
         return k != KeyCode.None && held.Contains(k);
     }
 
+    // 存档内（触屏层接管）时，安卓会把触摸模拟成鼠标左键：拖着光标的那根手指
+    // 会被游戏当成"左键按住"，等于锚点又变成了指哪按哪。所以鼠标键在这个阶段
+    // 只认虚拟按键，不落回真实 Input；没进存档时照旧落回，菜单长按/拖动都归系统。
+    private static bool IsTouchMouseBlocked(KeyCode k)
+    {
+        return (k == KeyCode.Mouse0 || k == KeyCode.Mouse1 || k == KeyCode.Mouse2) && CuMouse.TakeOver;
+    }
+
     public static bool GetKey(KeyCode k)
     {
         if (k != KeyCode.None && held.Contains(k)) return true;
+        if (IsTouchMouseBlocked(k)) return false;
         return Input.GetKey(k);
     }
 
     public static bool GetKeyDown(KeyCode k)
     {
         if (k != KeyCode.None && down.Contains(k)) return true;
+        if (IsTouchMouseBlocked(k)) return false;
         return Input.GetKeyDown(k);
     }
 
     public static bool GetKeyUp(KeyCode k)
     {
         if (k != KeyCode.None && up.Contains(k)) return true;
+        if (IsTouchMouseBlocked(k)) return false;
         return Input.GetKeyUp(k);
     }
 }
