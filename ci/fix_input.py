@@ -10,6 +10,7 @@
     Input.GetKey(x)     -> CuKeys.GetKey(x)
     Input.GetKeyDown(x) -> CuKeys.GetKeyDown(x)
     Input.GetKeyUp(x)   -> CuKeys.GetKeyUp(x)
+    Input.mousePosition -> CuMouse.Pos      （光标不被虚拟按键拽走）
 
 排除：
     - 我们自己的 Cu*.cs / Ci*.cs（不读键盘）
@@ -27,6 +28,7 @@ PATTERNS = [
     (re.compile(r"\bInput\.GetKeyDown\("), "CuKeys.GetKeyDown("),
     (re.compile(r"\bInput\.GetKeyUp\("), "CuKeys.GetKeyUp("),
     (re.compile(r"\bInput\.GetKey\("), "CuKeys.GetKey("),
+    (re.compile(r"\bInput\.mousePosition\b"), "CuMouse.Pos"),
 ]
 
 
@@ -58,7 +60,9 @@ def main(root: str) -> int:
     for f in sorted(base.glob("*.cs")):
         if f.name in SKIP_FILES or f.name.startswith(SKIP_PREFIX):
             continue
-        left += len(re.findall(r"\bInput\.GetKey", f.read_text(encoding="utf-8", errors="surrogateescape")))
+        t = f.read_text(encoding="utf-8", errors="surrogateescape")
+        left += len(re.findall(r"\bInput\.GetKey", t))
+        left += len(re.findall(r"\bInput\.mousePosition\b", t))
     print("[fix_input] left_unpatched=%d (expect 0)" % left)
     return 0 if left == 0 else 0
 

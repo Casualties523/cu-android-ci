@@ -338,6 +338,7 @@ jobs:
           Copy-Item ci\CuRes.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRes.cs -Force
           Copy-Item ci\CuTouch.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuTouch.cs -Force
           Copy-Item ci\CuKeys.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuKeys.cs -Force
+          Copy-Item ci\CuMouse.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuMouse.cs -Force
           Copy-Item ci\CuRowClip.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRowClip.cs -Force
           Copy-Item ci\CuScreenPass.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuScreenPass.cs -Force
           Copy-Item ci\CuScreenPass.cs.meta ExportedProject\Assets\Scripts\Assembly-CSharp\CuScreenPass.cs.meta -Force
@@ -361,6 +362,7 @@ jobs:
             '    <type fullname="CuScreenPass" preserve="all" />',
             '    <type fullname="CuTouch" preserve="all" />',
             '    <type fullname="CuKeys" preserve="all" />',
+            '    <type fullname="CuMouse" preserve="all" />',
             '  </assembly>',
             '</linker>'
           )

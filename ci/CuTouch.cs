@@ -17,6 +17,9 @@ public class CuTouch : MonoBehaviour
     public static bool EditMode = false;
     public static bool UseCircle = true;
     public static Vector2 Stick = Vector2.zero;
+    // 光标位置（屏幕坐标，左下原点）：只由"没按在虚拟键上的手指"更新，按着按键时保持不动
+    public static Vector2 Aim = Vector2.zero;
+    private static bool aimInit = false;
 
     private const float SIZE_MIN = 0.030f;
     private const float SIZE_MAX = 0.115f;
@@ -342,9 +345,11 @@ public class CuTouch : MonoBehaviour
         {
             ReleaseAll();
             appear = 0f;
+            aimInit = false;   // 下次进场重新对准光标，别用上一局的残留位置
             return;
         }
         appear = Mathf.Min(1f, appear + Time.unscaledDeltaTime / 0.8f);
+        if (!aimInit) { Aim = Input.mousePosition; aimInit = true; }
 
         for (int i = 0; i < defs.Length; i++) heldMap[defs[i].act] = false;
 
@@ -356,6 +361,14 @@ public class CuTouch : MonoBehaviour
         {
             Vector2 gp; int fid; bool phaseDown, phaseHold, phaseUp;
             if (!ReadTouch(hasTouch, i, out gp, out fid, out phaseDown, out phaseHold, out phaseUp)) continue;
+
+            // 这根手指没落在任何虚拟键上 -> 它就是在指光标
+            bool onButton = false;
+            for (int b = 0; b < defs.Length; b++)
+            {
+                if (BtnRect(defs[b]).Contains(gp)) { onButton = true; break; }
+            }
+            if (!onButton) Aim = new Vector2(gp.x, Screen.height - gp.y);   // gp 是 GUI 坐标，转回屏幕坐标
 
             if (phaseDown)
             {
@@ -552,6 +565,13 @@ public class CuTouch : MonoBehaviour
             GUI.color = new Color(1f, 1f, 1f, appear);
             GUI.Label(r, LabelOf(defs[i]), st);
         }
+
+        // 准心：证明光标停在你指的地方，没被按键拽走
+        Vector2 cg = new Vector2(Aim.x, Screen.height - Aim.y);
+        Texture2D wt = WhiteTex();
+        GUI.color = new Color(1f, 1f, 1f, 0.75f * appear);
+        GUI.DrawTexture(new Rect(cg.x - 12f, cg.y - 1f, 24f, 2f), wt);
+        GUI.DrawTexture(new Rect(cg.x - 1f, cg.y - 12f, 2f, 24f), wt);
 
         Rect gr = GearRect();
         GUI.color = new Color(1f, 1f, 1f, 0.18f * appear);
