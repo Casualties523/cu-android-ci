@@ -331,6 +331,8 @@ jobs:
           Copy-Item ci\CuModsPanel.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModsPanel.cs -Force
           Copy-Item ci\CuModAssets.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuModAssets.cs -Force
           Copy-Item ci\CuRes.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRes.cs -Force
+          Copy-Item ci\CuTouch.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuTouch.cs -Force
+          Copy-Item ci\CuKeys.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuKeys.cs -Force
           Copy-Item ci\CuRowClip.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRowClip.cs -Force
           Copy-Item ci\CuScreenPass.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuScreenPass.cs -Force
           Copy-Item ci\CuScreenPass.cs.meta ExportedProject\Assets\Scripts\Assembly-CSharp\CuScreenPass.cs.meta -Force
@@ -352,6 +354,8 @@ jobs:
             '    <type fullname="CiDiag" preserve="all" />',
             '    <type fullname="CiDig" preserve="all" />',
             '    <type fullname="CuScreenPass" preserve="all" />',
+            '    <type fullname="CuTouch" preserve="all" />',
+            '    <type fullname="CuKeys" preserve="all" />',
             '  </assembly>',
             '</linker>'
           )
@@ -365,7 +369,10 @@ jobs:
       - name: 应用脚本编译修正
         run: |
           python ci\fix_scripts.py ExportedProject\Assets\Scripts\Assembly-CSharp
+          python ci\fix_touch.py ExportedProject
+          python ci\fix_input.py ExportedProject
           Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Body.cs -Pattern 'CollisionDetectionMode2D.Discrete' | Measure-Object | ForEach-Object { Write-Host "discrete_hits=$($_.Count)" }
+          "cu_keys=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\*.cs -Pattern 'CuKeys.GetKey' -List | Measure-Object).Count)"
 
       - name: 修复渲染资产（TMP 图集 / 占位 shader / 材质贴图）
         run: |

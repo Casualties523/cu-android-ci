@@ -3,7 +3,14 @@ using UnityEngine;
 
 // 安卓触屏层：左下四方向键（左/右/蹲/上）+ 右下动作键，全部圆形，可拖动改位置并保存。
 // 不依赖 EventSystem/UIToolkit，直接读 Input.touches 自己判命中，OnGUI 自绘。
-// 方向键复用游戏原本的 left/right/up/down 绑定（蹲 = down），动作键走 Held()/Down()。
+//
+// r131 起两件事变了：
+// 1) 只"进游戏后才活"：主菜单/设置/暂停/读图时整层不画也不吃输入（防误触），
+//    进场后 0.8 秒淡入（"慢慢显现"）。
+// 2) 按键状态写进 CuKeys 转发层：游戏里所有 Input.GetKey* 都被改成读 CuKeys，
+//    于是 25 个 KeyBinds 动作（制作/医疗/拉栓/弹匣…）任意一处调用点都能被虚拟键触发。
+// 3) 按下时记归属手指：手指从旁边滑进按钮不再算按下（原来的滑入误触源）。
+[DefaultExecutionOrder(-10000)]
 public class CuTouch : MonoBehaviour
 {
     private static CuTouch inst;
@@ -37,10 +44,27 @@ public class CuTouch : MonoBehaviour
 
     private static readonly Dictionary<string, bool> heldMap = new Dictionary<string, bool>();
     private static readonly Dictionary<string, float> downMap = new Dictionary<string, float>();
+    private readonly Dictionary<int, int> owner = new Dictionary<int, int>();
 
     private int dragFinger = -1;
     private int dragBtn = -1;
     private static Texture2D circleTex;
+    private static float appear;
+
+    // 只在这一层为真时虚拟键才活：有存档、世界已生成、不在过场、没开暂停/设置
+    public static bool InGame
+    {
+        get
+        {
+            WorldGeneration w = WorldGeneration.world;
+            if (w == null || !w.worldExists || w.generatingWorld) return false;
+            if (w.cutsceneActive) return false;
+            if (PauseHandler.paused) return false;
+            if (SettingsMenu.instance != null) return false;
+            if (PlayerCamera.main == null) return false;
+            return true;
+        }
+    }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Boot()
@@ -85,6 +109,12 @@ public class CuTouch : MonoBehaviour
         return downMap.TryGetValue(act, out t) && Time.unscaledTime - t < 0.15f;
     }
 
+    // 动作 -> 当前键位（跟着玩家在设置里改的键走）
+    private static KeyCode KeyOf(string act)
+    {
+        return KeyBinds.GetBind(act);
+    }
+
     private static Vector2 ToGui(Vector2 screenPos)
     {
         return new Vector2(screenPos.x, Screen.height - screenPos.y);
@@ -125,8 +155,27 @@ public class CuTouch : MonoBehaviour
         return circleTex;
     }
 
+    private void ReleaseAll()
+    {
+        for (int i = 0; i < defs.Length; i++) heldMap[defs[i].act] = false;
+        owner.Clear();
+        dragFinger = -1;
+        dragBtn = -1;
+        CuKeys.ClearAll();
+    }
+
     private void Update()
     {
+        CuKeys.BeginFrame();
+
+        if (!Enabled || !InGame)
+        {
+            ReleaseAll();
+            appear = 0f;
+            return;
+        }
+        appear = Mathf.Min(1f, appear + Time.unscaledDeltaTime / 0.8f);
+
         for (int i = 0; i < defs.Length; i++) heldMap[defs[i].act] = false;
 
         bool hasTouch = Input.touchCount > 0;
@@ -178,31 +227,43 @@ public class CuTouch : MonoBehaviour
                 continue;
             }
 
+            // 按下那一刻决定归属：之后这根手指不管滑到哪儿都只按着那一个键
             if (phaseDown)
             {
                 for (int b = 0; b < defs.Length; b++)
                 {
                     if (BtnRect(defs[b]).Contains(gp))
                     {
+                        owner[fid] = b;
                         heldMap[defs[b].act] = true;
                         downMap[defs[b].act] = Time.unscaledTime;
                         break;
                     }
                 }
             }
-            else if (phaseHold)
+            else if (phaseHold || phaseUp)
             {
-                for (int b = 0; b < defs.Length; b++)
-                {
-                    if (BtnRect(defs[b]).Contains(gp)) heldMap[defs[b].act] = true;
-                }
+                int b;
+                if (owner.TryGetValue(fid, out b) && b >= 0 && b < defs.Length) heldMap[defs[b].act] = true;
+                if (phaseUp) owner.Remove(fid);
             }
+        }
+
+        // 把本帧的按下状态写进 CuKeys（游戏侧所有 Input.GetKey* 都从这里读）
+        for (int i = 0; i < defs.Length; i++)
+        {
+            Btn b = defs[i];
+            bool now = heldMap[b.act];
+            KeyCode k = KeyOf(b.act);
+            bool prev = CuKeys.GetKeyRaw(k);
+            if (now && !prev) { CuKeys.Press(k); }
+            else if (!now && prev) { CuKeys.Release(k); }
         }
     }
 
     private void OnGUI()
     {
-        if (!Enabled) return;
+        if (!Enabled || !InGame || appear <= 0.01f) return;
         GUIStyle st = new GUIStyle(GUI.skin.label);
         st.alignment = TextAnchor.MiddleCenter;
         st.fontSize = Mathf.RoundToInt(Mathf.Min(Screen.width, Screen.height) * 0.026f);
@@ -216,23 +277,23 @@ public class CuTouch : MonoBehaviour
             Rect r = BtnRect(defs[i]);
             bool h = Held(defs[i].act);
             float a = EditMode ? 0.45f : (h ? 0.62f : 0.24f);
-            GUI.color = new Color(1f, 1f, 1f, a);
+            GUI.color = new Color(1f, 1f, 1f, a * appear);
             if (UseCircle) GUI.DrawTexture(r, ct, ScaleMode.StretchToFill, true);
             else GUI.Box(r, GUIContent.none);
-            GUI.color = new Color(1f, 1f, 1f, EditMode ? 0.8f : 1f);
+            GUI.color = new Color(1f, 1f, 1f, (EditMode ? 0.8f : 1f) * appear);
             GUI.Label(r, defs[i].label, st);
         }
 
         if (EditMode)
         {
-            GUI.color = new Color(1f, 0.85f, 0.2f, 0.95f);
+            GUI.color = new Color(1f, 0.85f, 0.2f, 0.95f * appear);
             GUI.Label(new Rect(0f, 8f, Screen.width, 44f), "键位编辑：拖动任意键调整位置，松手自动保存", st);
         }
 
         Rect gr = GearRect();
-        GUI.color = new Color(1f, 1f, 1f, EditMode ? 0.85f : 0.35f);
+        GUI.color = new Color(1f, 1f, 1f, (EditMode ? 0.85f : 0.35f) * appear);
         GUI.DrawTexture(gr, ct, ScaleMode.StretchToFill, true);
-        GUI.color = Color.white;
+        GUI.color = new Color(1f, 1f, 1f, appear);
         GUI.Label(gr, "键", st);
         GUI.color = Color.white;
     }
