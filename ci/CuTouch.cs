@@ -594,14 +594,7 @@ public class CuTouch : MonoBehaviour
             GUI.color = new Color(1f, 1f, 1f, appear);
             GUI.Label(r, LabelOf(defs[i]), st);
         }
-
-        // 准心：证明光标停在你指的地方，没被按键拽走
-        Vector2 cg = new Vector2(Aim.x, Screen.height - Aim.y);
-        Texture2D wt = WhiteTex();
-        GUI.color = new Color(1f, 1f, 1f, 0.75f * appear);
-        GUI.DrawTexture(new Rect(cg.x - 12f, cg.y - 1f, 24f, 2f), wt);
-        GUI.DrawTexture(new Rect(cg.x - 1f, cg.y - 12f, 2f, 24f), wt);
-        GUI.color = Color.white;
+        // 不再叠自制白色准心：光标统一由 CuCursor 用原版 cursor.png 显示
     }
 
     private GUIStyle LabelStyle(float h)
