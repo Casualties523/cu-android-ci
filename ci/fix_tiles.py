@@ -85,6 +85,10 @@ def main():
 
         a = read(asp)
         if "m_Sprite:" in a:
+            # 已有 sprite 的块：只把碰撞类型纠正成 2（Grid=整格方形），见 r129 说明
+            b = re.sub(r"(m_ColliderType:\s*)\d+", r"\g<1>2", a)
+            if b != a:
+                write(asp, b)
             ok += 1
             continue
 
@@ -98,7 +102,7 @@ def main():
             "    e20: 0\n    e21: 0\n    e22: 1\n    e23: 0\n"
             "    e30: 0\n    e31: 0\n    e32: 0\n    e33: 1\n"
             "  m_Locked: 0\n"
-            "  m_ColliderType: 1\n"
+            "  m_ColliderType: 2\n"
         ) % (guid, c[0], c[1], c[2], c[3])
 
         anchor = "  m_EditorClassIdentifier:"
