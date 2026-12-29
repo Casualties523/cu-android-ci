@@ -31,9 +31,24 @@ public class CuPointer : MonoBehaviour
         inst = go.AddComponent<CuPointer>();
     }
 
+    // 只在"这三个面板开着"时才接管 uGUI：医疗面板 / 制作面板 / 商人交易。
+    // 其余时候（跑图、开枪、背包）原生输入模块保持启用，触屏照旧能按，光标只负责瞄准。
+    public static bool PanelOpen
+    {
+        get
+        {
+            PlayerCamera pc = PlayerCamera.main;
+            if (pc == null) return false;
+            if (pc.woundView != null && pc.woundView.activeSelf) return true;
+            if (pc.craftingPanel != null && pc.craftingPanel.activeSelf) return true;
+            if (pc.tradeMenu != null && pc.tradeMenu.activeSelf) return true;
+            return false;
+        }
+    }
+
     private bool TakeOver
     {
-        get { return CuMouse.TakeOver; }
+        get { return CuMouse.TakeOver && PanelOpen; }
     }
 
     private void Update()
