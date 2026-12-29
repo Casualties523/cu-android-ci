@@ -178,12 +178,20 @@ jobs:
           $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/issues/1/comments"
           Write-Host ("token-len=" + ($env:GH_TOKEN | Measure-Object -Character).Characters)
           function Pub($t) {
-            for ($k = 0; $k -lt 3; $k++) {
-              try { Invoke-RestMethod -Method Post -Uri $uri -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((@{ body = $t } | ConvertTo-Json))) -TimeoutSec 25 | Out-Null; return $true }
+            $ok = $false
+            for ($k = 0; $k -lt 2; $k++) {
+              try { Invoke-RestMethod -Method Post -Uri $uri -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((@{ body = $t } | ConvertTo-Json))) -TimeoutSec 25 | Out-Null; $ok = $true; break }
               catch { Write-Host ("pub-fail k=$k " + $_.Exception.Message) ; Start-Sleep -Seconds 2 }
             }
-            try { Invoke-RestMethod -Method Post -Uri 'https://ntfy.sh/cu102signin7x4k9qx?cache=yes' -Body $t -TimeoutSec 20 | Out-Null } catch {}
-            return $false
+            # ntfy 无条件也发一份：评论接口在这套 token 下时好时坏，注解要等整步结束才刷出来，
+            # 只有 ntfy 是能实时取到登录链接的通道。
+            for ($k = 0; $k -lt 3; $k++) {
+              try {
+                Invoke-RestMethod -Method Post -Uri 'https://ntfy.sh/cu102signin7x4k9qx' -Headers @{ Title = 'cu102-ci' } -Body ([Text.Encoding]::UTF8.GetBytes($t)) -TimeoutSec 20 | Out-Null
+                break
+              } catch { Start-Sleep -Seconds 2 }
+            }
+            return $ok
           }
           $MAIL = '3698063280@qq.com'
 
