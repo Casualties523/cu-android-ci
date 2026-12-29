@@ -42,7 +42,7 @@ public class CuTouch : MonoBehaviour
     {
         // 落点全部按参考版截图归一化量出来的（x/2340, y/1080），默认尺寸按参考版键框 ~119px 反推
         // 摇杆（外方框 + 中间小方块，按住拖出去输出方向）
-        new Btn { act = "stick",           label = "",         pos = new Vector2(0.166f, 0.766f), size = 0.105f },
+        new Btn { act = "stick",           label = "",         pos = new Vector2(0.166f, 0.760f), size = 0.100f },
         // 左列
         new Btn { act = "pause",           label = "设置",     pos = new Vector2(0.039f, 0.186f), size = 0.055f },
         new Btn { act = "toggleinventory", label = "背包",     pos = new Vector2(0.039f, 0.380f), size = 0.055f },
@@ -52,11 +52,11 @@ public class CuTouch : MonoBehaviour
         new Btn { act = "attack",          label = "左键",     pos = new Vector2(0.127f, 0.498f), size = 0.066f },
         new Btn { act = "iteminteract",    label = "右键",     pos = new Vector2(0.216f, 0.498f), size = 0.066f },
         // 中下
-        new Btn { act = "throw",           label = "丢物品",   pos = new Vector2(0.296f, 0.759f), size = 0.055f },
-        new Btn { act = "switchhands",     label = "切换手",   pos = new Vector2(0.297f, 0.905f), size = 0.055f },
-        new Btn { act = "zoomview",        label = "放大",     pos = new Vector2(0.498f, 0.950f), size = 0.055f },
+        new Btn { act = "throw",           label = "丢物品",   pos = new Vector2(0.296f, 0.690f), size = 0.052f },
+        new Btn { act = "switchhands",     label = "切换手",   pos = new Vector2(0.297f, 0.800f), size = 0.052f },
+        new Btn { act = "zoomview",        label = "放大",     pos = new Vector2(0.498f, 0.800f), size = 0.052f },
         // 右下：宽格 + 大三角箭头
-        new Btn { act = "jump",            label = "跳跃键",   pos = new Vector2(0.860f, 0.868f), size = 0.072f, aspect = 2.5f },
+        new Btn { act = "jump",            label = "跳跃键",   pos = new Vector2(0.860f, 0.762f), size = 0.065f, aspect = 2.5f },
         // 右上 / 右列
         new Btn { act = "cyclespeed",      label = ">",        pos = new Vector2(0.820f, 0.079f), size = 0.055f },
         new Btn { act = "console",         label = "指令栏",   pos = new Vector2(0.878f, 0.086f), size = 0.055f },
@@ -149,7 +149,7 @@ public class CuTouch : MonoBehaviour
     }
 
     // 默认布局改一次就 +1：老存档里存过的旧落点会按"版本不符"整层重置一次
-    private const int LAYOUT_VER = 2;
+    private const int LAYOUT_VER = 3;
 
     private static void LoadLayout()
     {

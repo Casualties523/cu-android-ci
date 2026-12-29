@@ -42,8 +42,8 @@ for path in sorted(glob.glob(os.path.join(root, "*.cs"))):
         "\t\tcol.offset = Vector2.Lerp(Vector2.zero, new Vector2(0f, (0f - origColSize.y) * 0.25f), crouchAmount);"
     )
     new_crouch = (
-        "\t\t// CiFix: 蹲下不是对半砍，而是从头顶削掉两格（Dune 5.0->3.0），脚底不动，3 格洞钻得过\n"
-        "\t\tcol.size = Vector2.Lerp(origColSize, new Vector2(origColSize.x, Mathf.Max(1.6f, origColSize.y - 2f)), crouchAmount);\n"
+        "\t\t// CiFix: 蹲下从头顶削两格；3 格通道高 3.0，削完必须留余量，所以上面再钳到 2.85（Dune 5.0->2.85）\n"
+        "\t\tcol.size = Vector2.Lerp(origColSize, new Vector2(origColSize.x, Mathf.Max(1.42f, Mathf.Min(2.85f, origColSize.y - 2f))), crouchAmount);\n"
         "\t\tcol.offset = Vector2.Lerp(Vector2.zero, new Vector2(0f, -1f), crouchAmount);"
     )
     if old_crouch in out:
