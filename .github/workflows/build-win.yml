@@ -220,7 +220,7 @@ jobs:
             if ($pre -match 'Personal') { Pub ("PHASE license-from-store | " + ($pre -replace '\s+',' ')); $signed = $true }
             if ($pre -eq '__TIMEOUT__') { Pub 'PHASE pre-activate-timeout' }
           }
-          for ($rot = 1; $rot -le 1; $rot++) {
+          for ($rot = 1; $rot -le 3; $rot++) {
             if ($signed) { break }
             $o = "$env:TEMP\login$rot.out"; $e = "$env:TEMP\login$rot.err"
             Remove-Item $o,$e -ErrorAction SilentlyContinue
