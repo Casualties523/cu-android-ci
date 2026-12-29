@@ -274,6 +274,13 @@ jobs:
                 Pub ("PHASE license-ok rot=" + $rot + " polls=" + $i + " | " + ($a -replace '\s+',' '))
                 $got = $true; break
               }
+              # 每 10 次轮询把 activate 的真实输出与登录进程存活状态发出去，
+              # 不用等整步结束才能判断"到底没登录上还是授权被拒"。
+              if (($i % 10) -eq 0) {
+                $sn = ($a -replace '\s+',' '); if ($sn.Length -gt 130) { $sn = $sn.Substring(0,130) }
+                $ex = $false; try { $ex = $proc.HasExited } catch {}
+                Pub ("PHASE rot$rot poll$i exited=$ex | " + $sn)
+              }
               if ($i -eq 1) {
                 $ac = CliRun @('auth','accounts','--no-banner','--color','never') 30
                 Pub ("PHASE acct-sample | " + ($ac -replace '\s+',' '))
