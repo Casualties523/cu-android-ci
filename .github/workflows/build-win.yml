@@ -63,11 +63,10 @@ jobs:
           path: |
             C:\Users\runneradmin\AppData\Roaming\UnityHub
             C:\Users\runneradmin\AppData\Local\Unity
-          key: unityhub-acct-v1
-          # 前缀兜底：历史上 r60/r66 成功授权那几次用的是 key=unityhub-acct-<run_id>，
-          # 这里按前缀把它们捞回来，能直接跳过交互登录。
+          key: unityhub-acct-v2
+          # 只用 v2：v1 里存过"没有任何账号"的空状态，命中它会让每次构建都回到交互登录。
           restore-keys: |
-            unityhub-acct-
+            unityhub-acct-v2
 
       - name: 准备 Android 工具链（JDK/SDK/NDK，缺什么补什么）
         run: |
@@ -166,7 +165,13 @@ jobs:
           }
           $loc = "$env:LOCALAPPDATA\Unity\licenses"
           New-Item -ItemType Directory -Force -Path $loc | Out-Null
-          if (Test-Path $p) { Copy-Item $p (Join-Path $loc 'Unity_lic.ulf') -Force }
+          $dst = Join-Path $loc 'Unity_lic.ulf'
+          if ((Test-Path $dst) -and ((Get-Item $dst).Length -gt 200)) {
+            Write-Host "kept cached ulf=$((Get-Item $dst).Length)"
+          } elseif (Test-Path $p) {
+            Copy-Item $p $dst -Force
+            Write-Host "wrote ulf from secret"
+          }
 
       - name: 登录并领 Personal 授权（链接自动轮换）
         id: signin
@@ -177,21 +182,15 @@ jobs:
           $h = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'ci' }
           $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/issues/1/comments"
           Write-Host ("token-len=" + ($env:GH_TOKEN | Measure-Object -Character).Characters)
+          # 只发 ntfy：写 issue 评论会给订阅者发邮件，用户明确嫌吵。
           function Pub($t) {
-            $ok = $false
-            for ($k = 0; $k -lt 2; $k++) {
-              try { Invoke-RestMethod -Method Post -Uri $uri -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((@{ body = $t } | ConvertTo-Json))) -TimeoutSec 25 | Out-Null; $ok = $true; break }
-              catch { Write-Host ("pub-fail k=$k " + $_.Exception.Message) ; Start-Sleep -Seconds 2 }
-            }
-            # ntfy 无条件也发一份：评论接口在这套 token 下时好时坏，注解要等整步结束才刷出来，
-            # 只有 ntfy 是能实时取到登录链接的通道。
             for ($k = 0; $k -lt 3; $k++) {
               try {
                 Invoke-RestMethod -Method Post -Uri 'https://ntfy.sh/cu102signin7x4k9qx' -Headers @{ Title = 'cu102-ci' } -Body ([Text.Encoding]::UTF8.GetBytes($t)) -TimeoutSec 20 | Out-Null
-                break
+                return $true
               } catch { Start-Sleep -Seconds 2 }
             }
-            return $ok
+            return $false
           }
           $MAIL = '3698063280@qq.com'
 
@@ -228,7 +227,7 @@ jobs:
             if ($pre -match 'Personal') { Pub ("PHASE license-from-store | " + ($pre -replace '\s+',' ')); $signed = $true }
             if ($pre -eq '__TIMEOUT__') { Pub 'PHASE pre-activate-timeout' }
           }
-          for ($rot = 1; $rot -le 3; $rot++) {
+          for ($rot = 1; $rot -le 12; $rot++) {
             if ($signed) { break }
             $o = "$env:TEMP\login$rot.out"; $e = "$env:TEMP\login$rot.err"
             Remove-Item $o,$e -ErrorAction SilentlyContinue
@@ -267,19 +266,14 @@ jobs:
             Set-Content -Path out\url.txt -Value $url -NoNewline
 
             $got = $false
-            for ($i = 1; $i -le 600; $i++) {   # 50 分钟窗口：手机端不可能 24 小时盯，链接在 signin 分支实时可取
+            # 每轮 4 分钟（login 进程大约 5 分钟后自己退出，链接随之失效）：
+            # 到期没登录就自动换一条新链接发出去，不会卡在一条死链上。
+            for ($i = 1; $i -le 48; $i++) {
               $a = CliRun @('license','activate','--personal','--accept-eula','--no-banner','--color','never') 40
               if ($a -match 'Personal') {
                 Write-Host "LICENSE_OK rot=$rot polls=$i"
                 Pub ("PHASE license-ok rot=" + $rot + " polls=" + $i + " | " + ($a -replace '\s+',' '))
                 $got = $true; break
-              }
-              # 每 10 次轮询把 activate 的真实输出与登录进程存活状态发出去，
-              # 不用等整步结束才能判断"到底没登录上还是授权被拒"。
-              if (($i % 10) -eq 0) {
-                $sn = ($a -replace '\s+',' '); if ($sn.Length -gt 130) { $sn = $sn.Substring(0,130) }
-                $ex = $false; try { $ex = $proc.HasExited } catch {}
-                Pub ("PHASE rot$rot poll$i exited=$ex | " + $sn)
               }
               if ($i -eq 1) {
                 $ac = CliRun @('auth','accounts','--no-banner','--color','never') 30
@@ -315,13 +309,14 @@ jobs:
           if-no-files-found: warn
 
       - name: 保存 Unity 账号凭据（下次免登录）
-        if: always() && steps.acctcache.outputs.cache-hit != 'true'
+        # 只有本轮真的登录/授权成功才存，空凭据会把后面每次构建都拖回交互登录
+        if: always() && steps.acctcache.outputs.cache-hit != 'true' && steps.signin.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: |
             C:\Users\runneradmin\AppData\Roaming\UnityHub
             C:\Users\runneradmin\AppData\Local\Unity
-          key: unityhub-acct-v1
+          key: unityhub-acct-v2
 
       - name: 取工程包并解包
         env:
