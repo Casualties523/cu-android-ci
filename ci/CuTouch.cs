@@ -27,6 +27,7 @@ public class CuTouch : MonoBehaviour
         public string label;
         public Vector2 pos;
         public float size;
+        public int mode;   // 0=按住型（手指按着才算按） 1=开关型（点一下锁住，再点一下松开）
     }
 
     private static readonly Btn[] defs = new Btn[]
@@ -50,6 +51,7 @@ public class CuTouch : MonoBehaviour
 
     private static readonly Dictionary<string, bool> heldMap = new Dictionary<string, bool>();
     private static readonly Dictionary<string, float> downMap = new Dictionary<string, float>();
+    private static readonly Dictionary<string, bool> latchMap = new Dictionary<string, bool>();
     private readonly Dictionary<int, int> owner = new Dictionary<int, int>();
 
     private static Texture2D circleTex;
@@ -124,6 +126,7 @@ public class CuTouch : MonoBehaviour
             defs[i].pos.y = PlayerPrefs.GetFloat("cutouch." + defs[i].act + ".y", defPos[i].y);
             defs[i].size = PlayerPrefs.GetFloat("cutouch." + defs[i].act + ".s", defSize[i]);
             defs[i].size = Mathf.Clamp(defs[i].size, SIZE_MIN, SIZE_MAX);
+            defs[i].mode = PlayerPrefs.GetInt("cutouch." + defs[i].act + ".m", 0);
         }
     }
 
@@ -135,6 +138,7 @@ public class CuTouch : MonoBehaviour
             PlayerPrefs.SetFloat("cutouch." + defs[i].act + ".x", defs[i].pos.x);
             PlayerPrefs.SetFloat("cutouch." + defs[i].act + ".y", defs[i].pos.y);
             PlayerPrefs.SetFloat("cutouch." + defs[i].act + ".s", defs[i].size);
+            PlayerPrefs.SetInt("cutouch." + defs[i].act + ".m", defs[i].mode);
         }
         PlayerPrefs.Save();
     }
@@ -146,6 +150,7 @@ public class CuTouch : MonoBehaviour
         {
             defs[i].pos = defPos[i];
             defs[i].size = defSize[i];
+            // 重置只回位置和大小，开关/按住类型属于用法偏好，保留
         }
         SaveLayout();
     }
@@ -272,6 +277,7 @@ public class CuTouch : MonoBehaviour
 
     private void ReleaseAll()
     {
+        latchMap.Clear();
         for (int i = 0; i < defs.Length; i++) heldMap[defs[i].act] = false;
         owner.Clear();
         CuKeys.ClearAll();
@@ -323,9 +329,18 @@ public class CuTouch : MonoBehaviour
                 {
                     if (BtnRect(defs[b]).Contains(gp))
                     {
-                        owner[fid] = b;
-                        heldMap[defs[b].act] = true;
-                        downMap[defs[b].act] = Time.unscaledTime;
+                        if (defs[b].mode == 1)
+                        {
+                            // 开关型：点一下翻转，手指抬起后仍然保持
+                            bool cur;
+                            latchMap.TryGetValue(defs[b].act, out cur);
+                            latchMap[defs[b].act] = !cur;
+                            if (!cur) downMap[defs[b].act] = Time.unscaledTime;
+                        }
+                        else
+                        {
+                            owner[fid] = b;
+                        }
                         break;
                     }
                 }
@@ -341,6 +356,11 @@ public class CuTouch : MonoBehaviour
         for (int i = 0; i < defs.Length; i++)
         {
             Btn b = defs[i];
+            if (b.mode == 1)
+            {
+                bool lat;
+                heldMap[b.act] = latchMap.TryGetValue(b.act, out lat) && lat;
+            }
             bool now = heldMap[b.act];
             KeyCode k = KeyOf(b.act);
             bool prev = CuKeys.GetKeyRaw(k);
