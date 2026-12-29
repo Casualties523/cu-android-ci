@@ -22,7 +22,18 @@ import sys
 from pathlib import Path
 
 SKIP_FILES = {"SettingsMenu.cs"}
-SKIP_PREFIX = ("Cu", "Ci")
+
+# 只跳过我们自己注入的脚本。不要用 "Cu"/"Ci" 前缀判断：游戏本体里有个
+# CustomItemBehaviour.cs 也以 Cu 开头（手电筒/应急灯转向就在它里面），
+# 被前缀误伤后它的 Input.mousePosition 没被转发，结果手电筒跟着手指走、
+# 不跟虚拟光标。这里改成显式列名，新加自己的脚本记得补进来。
+OWN_SCRIPTS = {
+    "CiDiag.cs", "CiDig.cs",
+    "CuCursor.cs", "CuFilter.cs", "CuFontFix.cs", "CuKeys.cs", "CuMainMenu.cs",
+    "CuModAssets.cs", "CuModCrypto.cs", "CuMods.cs", "CuModsPanel.cs", "CuMouse.cs",
+    "CuPointer.cs", "CuPreRunPanel.cs", "CuRes.cs", "CuRowClip.cs", "CuScreenPass.cs",
+    "CuScrollClip.cs", "CuSettingsScroll.cs", "CuTouch.cs", "CuUiFit.cs", "CuWindow.cs",
+}
 
 PATTERNS = [
     (re.compile(r"\bInput\.GetKeyDown\("), "CuKeys.GetKeyDown("),
@@ -33,7 +44,7 @@ PATTERNS = [
 
 
 def patch(path: Path) -> int:
-    if path.name in SKIP_FILES or path.name.startswith(SKIP_PREFIX):
+    if path.name in SKIP_FILES or path.name in OWN_SCRIPTS:
         return 0
     src = path.read_text(encoding="utf-8", errors="surrogateescape")
     out = src
@@ -58,7 +69,7 @@ def main(root: str) -> int:
     # 自检：不能再有裸的 Input.GetKey（除排除项）
     left = 0
     for f in sorted(base.glob("*.cs")):
-        if f.name in SKIP_FILES or f.name.startswith(SKIP_PREFIX):
+        if f.name in SKIP_FILES or f.name in OWN_SCRIPTS:
             continue
         t = f.read_text(encoding="utf-8", errors="surrogateescape")
         left += len(re.findall(r"\bInput\.GetKey", t))
