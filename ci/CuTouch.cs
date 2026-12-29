@@ -209,9 +209,43 @@ public class CuTouch : MonoBehaviour
         return downMap.TryGetValue(act, out t) && Time.unscaledTime - t < 0.15f;
     }
 
+    // 特殊动作：不在 25 个 KeyBinds 里的东西
+    private const string ACT_SPEED = "cyclespeed";   // 1x -> 5x -> 20x -> 1x（标签跟着当前速度变成 > / >> / >>>）
+
     private static KeyCode KeyOf(string act)
     {
+        if (act.StartsWith("raw:"))
+        {
+            KeyCode k;
+            if (System.Enum.TryParse<KeyCode>(act.Substring(4), out k)) return k;
+            return KeyCode.None;
+        }
+        if (act == ACT_SPEED) return KeyCode.None;
         return KeyBinds.GetBind(act);
+    }
+
+    // 一秒内改速度走原版同一个入口 SetTimeScale，标签直接读 curTimeScale，不用自己记状态
+    private static void CycleSpeed()
+    {
+        PlayerCamera pc = PlayerCamera.main;
+        if (pc == null) return;
+        PlayerCamera.SpeedType next;
+        if (pc.curTimeScale == PlayerCamera.SpeedType.Normal) next = PlayerCamera.SpeedType.Fast;
+        else if (pc.curTimeScale == PlayerCamera.SpeedType.Fast) next = PlayerCamera.SpeedType.SuperFast;
+        else next = PlayerCamera.SpeedType.Normal;
+        pc.SetTimeScale(next);
+    }
+
+    private static string LabelOf(Btn b)
+    {
+        if (b.act == ACT_SPEED)
+        {
+            PlayerCamera pc = PlayerCamera.main;
+            if (pc != null && pc.curTimeScale == PlayerCamera.SpeedType.Fast) return ">>";
+            if (pc != null && pc.curTimeScale == PlayerCamera.SpeedType.SuperFast) return ">>>";
+            return ">";
+        }
+        return b.label;
     }
 
     private static Vector2 ToGui(Vector2 screenPos)
@@ -329,7 +363,11 @@ public class CuTouch : MonoBehaviour
                 {
                     if (BtnRect(defs[b]).Contains(gp))
                     {
-                        if (defs[b].mode == 1)
+                        if (defs[b].act == ACT_SPEED)
+                        {
+                            CycleSpeed();
+                        }
+                        else if (defs[b].mode == 1)
                         {
                             // 开关型：点一下翻转，手指抬起后仍然保持
                             bool cur;
@@ -356,6 +394,7 @@ public class CuTouch : MonoBehaviour
         for (int i = 0; i < defs.Length; i++)
         {
             Btn b = defs[i];
+            if (b.act == ACT_SPEED) continue;
             if (b.mode == 1)
             {
                 bool lat;
@@ -511,7 +550,7 @@ public class CuTouch : MonoBehaviour
             if (UseCircle) GUI.DrawTexture(r, ct, ScaleMode.StretchToFill, true);
             else GUI.Box(r, GUIContent.none);
             GUI.color = new Color(1f, 1f, 1f, appear);
-            GUI.Label(r, defs[i].label, st);
+            GUI.Label(r, LabelOf(defs[i]), st);
         }
 
         Rect gr = GearRect();
@@ -566,7 +605,7 @@ public class CuTouch : MonoBehaviour
                 GUI.DrawTexture(new Rect(r.x + r.width - 3f, r.y - 3f, 6f, r.height + 6f), wt);
             }
             GUI.color = Color.white;
-            GUI.Label(r, defs[i].label, st);
+            GUI.Label(r, LabelOf(defs[i]), st);
         }
 
         // 顶部提示
