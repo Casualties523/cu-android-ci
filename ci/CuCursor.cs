@@ -72,11 +72,13 @@ public class CuCursor : MonoBehaviour
             lastActive = Time.unscaledTime;
         }
 
-        bool visible = touched || (Time.unscaledTime - lastActive) < 3f;
+        // 存档里光标常亮（触摸拖动的光标，松手也不能消失），菜单里才按"触摸后 3 秒"淡出
+        bool visible = CuTouch.WorldReady || touched || (Time.unscaledTime - lastActive) < 3f;
         if (img != null) img.enabled = visible;
         if (!visible) return;
 
-        Vector2 p = Input.mousePosition;
+        Vector3 pv = CuMouse.Pos;   // 存档里取拖动式光标位置，菜单里就是真实触摸位置
+        Vector2 p = new Vector2(pv.x, pv.y);
         // Overlay Canvas：canvas 坐标就是屏幕像素
         rt.position = new Vector3(p.x, p.y, 0f);
     }

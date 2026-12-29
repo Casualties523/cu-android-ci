@@ -7,10 +7,11 @@ using UnityEngine;
 // 于是你左手拖光标瞄准、右手按左键/右键，光标不会被按键带走。
 public static class CuMouse
 {
-    // 虚拟层是否接管（只有进游戏、非编辑态才接管；菜单里照旧用真实触摸位置）
+    // 虚拟层是否接管：进了存档就接管（暂停、设置里也算，光标不该突然跳回去）；
+    // 主菜单/读图/编辑态不接管，照旧用真实触摸位置 = 点哪就是左键。
     public static bool TakeOver
     {
-        get { return CuTouch.Enabled && CuTouch.InGame; }
+        get { return CuTouch.Enabled && !CuTouch.EditMode && CuTouch.WorldReady; }
     }
 
     // 返回 Vector3：原工程里 Input.mousePosition 参与 Vector3 运算，

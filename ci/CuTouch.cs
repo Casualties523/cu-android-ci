@@ -20,6 +20,10 @@ public class CuTouch : MonoBehaviour
     // 光标位置（屏幕坐标，左下原点）：只由"没按在虚拟键上的手指"更新，按着按键时保持不动
     public static Vector2 Aim = Vector2.zero;
     private static bool aimInit = false;
+    // 存档内光标是"拖动式"：按下记锚点，之后跟手指走相对位移，按下瞬间不跳到手指上
+    private int aimFinger = -1;
+    private Vector2 aimAnchor;
+    private Vector2 aimBase;
 
     private const float SIZE_MIN = 0.030f;
     private const float SIZE_MAX = 0.115f;
@@ -170,6 +174,7 @@ public class CuTouch : MonoBehaviour
 
     private void ResetGesture()
     {
+        aimFinger = -1;
         pressFinger = -1;
         activeBtn = -1;
         barFinger = -1;
@@ -341,7 +346,7 @@ public class CuTouch : MonoBehaviour
             return;
         }
 
-        if (!InGame)
+        if (!WorldReady)
         {
             ReleaseAll();
             appear = 0f;
@@ -362,13 +367,37 @@ public class CuTouch : MonoBehaviour
             Vector2 gp; int fid; bool phaseDown, phaseHold, phaseUp;
             if (!ReadTouch(hasTouch, i, out gp, out fid, out phaseDown, out phaseHold, out phaseUp)) continue;
 
-            // 这根手指没落在任何虚拟键上 -> 它就是在指光标
+            // 这根手指没落在任何虚拟键上 -> 它是在拖光标（相对拖动，不是指哪跳哪）
             bool onButton = false;
             for (int b = 0; b < defs.Length; b++)
             {
                 if (BtnRect(defs[b]).Contains(gp)) { onButton = true; break; }
             }
-            if (!onButton) Aim = new Vector2(gp.x, Screen.height - gp.y);   // gp 是 GUI 坐标，转回屏幕坐标
+            if (!onButton)
+            {
+                if (phaseDown && aimFinger == -1)
+                {
+                    aimFinger = fid;
+                    aimAnchor = gp;
+                    aimBase = Aim;
+                }
+                else if (fid == aimFinger && (phaseHold || phaseUp))
+                {
+                    Vector2 d = gp - aimAnchor;
+                    Aim = new Vector2(
+                        Mathf.Clamp(aimBase.x + d.x, 0f, Screen.width),
+                        Mathf.Clamp(aimBase.y - d.y, 0f, Screen.height));   // gp 的 y 朝下，屏幕坐标朝上
+                    if (phaseUp) aimFinger = -1;
+                }
+                else if (phaseUp && fid == aimFinger)
+                {
+                    aimFinger = -1;
+                }
+            }
+            else if (phaseUp && fid == aimFinger)
+            {
+                aimFinger = -1;
+            }
 
             if (phaseDown)
             {
@@ -572,12 +601,6 @@ public class CuTouch : MonoBehaviour
         GUI.color = new Color(1f, 1f, 1f, 0.75f * appear);
         GUI.DrawTexture(new Rect(cg.x - 12f, cg.y - 1f, 24f, 2f), wt);
         GUI.DrawTexture(new Rect(cg.x - 1f, cg.y - 12f, 2f, 24f), wt);
-
-        Rect gr = GearRect();
-        GUI.color = new Color(1f, 1f, 1f, 0.18f * appear);
-        GUI.DrawTexture(gr, ct, ScaleMode.StretchToFill, true);
-        GUI.color = new Color(1f, 1f, 1f, 0.45f * appear);
-        GUI.Label(gr, "键", st);
         GUI.color = Color.white;
     }
 
