@@ -63,7 +63,9 @@ jobs:
           path: |
             C:\Users\runneradmin\AppData\Roaming\UnityHub
             C:\Users\runneradmin\AppData\Local\Unity
-          key: unityhub-acct-v2
+          key: unityhub-acct-v3-${{ github.run_id }}
+          restore-keys: |
+            unityhub-acct-v3-
           # 只用 v2：v1 里存过"没有任何账号"的空状态，命中它会让每次构建都回到交互登录。
           restore-keys: |
             unityhub-acct-v2
@@ -326,13 +328,15 @@ jobs:
 
       - name: 保存 Unity 账号凭据（下次免登录）
         # 只有本轮真的登录/授权成功才存，空凭据会把后面每次构建都拖回交互登录
-        if: always() && steps.acctcache.outputs.cache-hit != 'true' && steps.signin.outcome == 'success'
+        # 缓存命中也要存：key 里的 token 会过期，不覆盖就会一直命中"过期登录态"，
+        # 每轮都被拖回交互登录。用 run_id 拼唯一 key，restore-keys 按前缀取最新那份。
+        if: always() && steps.signin.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: |
             C:\Users\runneradmin\AppData\Roaming\UnityHub
             C:\Users\runneradmin\AppData\Local\Unity
-          key: unityhub-acct-v2
+          key: unityhub-acct-v3-${{ github.run_id }}
 
       - name: 取工程包并解包
         env:
