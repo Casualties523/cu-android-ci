@@ -73,7 +73,8 @@ public class CuCursor : MonoBehaviour
         }
 
         // 存档里光标常亮（触摸拖动的光标，松手也不能消失），菜单里才按"触摸后 3 秒"淡出
-        bool visible = CuTouch.WorldReady || touched || (Time.unscaledTime - lastActive) < 3f;
+        // 只在"真正在玩"时画：暂停 / 设置页 / 菜单里都交给系统点按，光标不出现
+        bool visible = CuTouch.InGame;
         if (img != null) img.enabled = visible;
         if (!visible) return;
 

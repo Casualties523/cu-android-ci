@@ -11,7 +11,7 @@ public static class CuMouse
     // 主菜单/读图/编辑态不接管，照旧用真实触摸位置 = 点哪就是左键。
     public static bool TakeOver
     {
-        get { return CuTouch.Enabled && !CuTouch.EditMode && CuTouch.WorldReady; }
+        get { return CuTouch.Enabled && !CuTouch.EditMode && CuTouch.InGame; }
     }
 
     // 返回 Vector3：原工程里 Input.mousePosition 参与 Vector3 运算，

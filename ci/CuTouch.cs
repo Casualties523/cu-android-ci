@@ -56,6 +56,7 @@ public class CuTouch : MonoBehaviour
         // 右下
         new Btn { act = "jump",            label = "跳跃键", pos = new Vector2(0.845f, 0.757f), size = 0.072f },
         // 右上 / 右列
+        new Btn { act = "favourite",       label = "收藏", pos = new Vector2(0.940f, 0.253f), size = 0.046f },
         new Btn { act = "raw:Return",      label = "回车 OK", pos = new Vector2(0.940f, 0.166f), size = 0.046f },
         new Btn { act = "marksmanrack",    label = "拉栓", pos = new Vector2(0.884f, 0.352f), size = 0.046f },
         new Btn { act = "craft",           label = "制作面板", pos = new Vector2(0.952f, 0.352f), size = 0.046f },
@@ -104,7 +105,7 @@ public class CuTouch : MonoBehaviour
         }
     }
 
-    // 真正在玩：没有暂停、没开设置页
+    // 真正在玩：没有暂停、没开设置页（暂停/设置页里光标交回系统，指哪点哪）
     public static bool InGame
     {
         get
@@ -190,6 +191,8 @@ public class CuTouch : MonoBehaviour
         LoadLayout();
         EditMode = true;
         appear = 1f;
+        // 编辑时游戏继续跑：参考版也是开着网格看真实画面，不是停在暂停画面
+        if (PauseHandler.main != null && PauseHandler.main.isPaused) PauseHandler.TogglePause();
         if (inst != null) inst.ResetGesture();
     }
 
@@ -221,7 +224,6 @@ public class CuTouch : MonoBehaviour
         if (save) SaveLayout();
         else LoadLayout();
         if (inst != null) inst.ResetGesture();
-        if (PauseHandler.main != null && PauseHandler.main.isPaused) PauseHandler.TogglePause();
     }
 
     public static bool Held(string act)
@@ -412,12 +414,17 @@ public class CuTouch : MonoBehaviour
             if (!ReadTouch(hasTouch, i, out gp, out fid, out phaseDown, out phaseHold, out phaseUp)) continue;
 
             // 这根手指没落在任何虚拟键上 -> 它是在拖光标（相对拖动，不是指哪跳哪）
+            // 暂停 / 设置页打开时（InGame=false）不拖光标：光标冻结、由画布直接点按
             bool onButton = false;
             for (int b = 0; b < defs.Length; b++)
             {
                 if (BtnRect(defs[b]).Contains(gp)) { onButton = true; break; }
             }
-            if (!onButton)
+            if (!onButton && !InGame)
+            {
+                if (phaseUp && fid == aimFinger) aimFinger = -1;
+            }
+            else if (!onButton)
             {
                 if (phaseDown && aimFinger == -1)
                 {
