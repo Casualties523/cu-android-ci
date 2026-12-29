@@ -15,7 +15,7 @@ public class CuTouch : MonoBehaviour
     private static CuTouch inst;
     public static bool Enabled = true;
     public static bool EditMode = false;
-    public static bool UseCircle = true;
+    public static bool UseCircle = false;
     public static Vector2 Stick = Vector2.zero;
     // 光标位置（屏幕坐标，左下原点）：只由"没按在虚拟键上的手指"更新，按着按键时保持不动
     public static Vector2 Aim = Vector2.zero;
@@ -39,17 +39,31 @@ public class CuTouch : MonoBehaviour
 
     private static readonly Btn[] defs = new Btn[]
     {
-        // 十字方向：左 / 右 / 上 / 蹲(down)
-        new Btn { act = "left",            label = "左", pos = new Vector2(0.055f, 0.720f), size = 0.058f },
-        new Btn { act = "right",           label = "右", pos = new Vector2(0.205f, 0.720f), size = 0.058f },
-        new Btn { act = "up",              label = "上", pos = new Vector2(0.130f, 0.635f), size = 0.058f },
-        new Btn { act = "down",            label = "蹲", pos = new Vector2(0.130f, 0.805f), size = 0.058f },
-        // 动作
-        new Btn { act = "jump",            label = "跳", pos = new Vector2(0.900f, 0.620f), size = 0.065f },
-        new Btn { act = "attack",          label = "攻", pos = new Vector2(0.965f, 0.740f), size = 0.062f },
-        new Btn { act = "iteminteract",    label = "交", pos = new Vector2(0.820f, 0.745f), size = 0.058f },
-        new Btn { act = "switchhands",     label = "换", pos = new Vector2(0.905f, 0.855f), size = 0.052f },
-        new Btn { act = "toggleinventory", label = "包", pos = new Vector2(0.780f, 0.620f), size = 0.052f },
+        // 摇杆（外方框 + 中间小方块，按住拖出去输出方向）
+        new Btn { act = "stick",           label = "",   pos = new Vector2(0.145f, 0.645f), size = 0.098f },
+        // 左列
+        new Btn { act = "pause",           label = "设置", pos = new Vector2(0.052f, 0.165f), size = 0.048f },
+        new Btn { act = "toggleinventory", label = "背包", pos = new Vector2(0.052f, 0.318f), size = 0.048f },
+        new Btn { act = "woundview",       label = "医疗面板", pos = new Vector2(0.054f, 0.492f), size = 0.046f },
+        new Btn { act = "altview",         label = "常亮物品", pos = new Vector2(0.052f, 0.606f), size = 0.046f, mode = 1 },
+        // 中左：左右键
+        new Btn { act = "attack",          label = "左键", pos = new Vector2(0.120f, 0.421f), size = 0.052f },
+        new Btn { act = "iteminteract",    label = "右键", pos = new Vector2(0.212f, 0.421f), size = 0.052f },
+        // 中下
+        new Btn { act = "throw",           label = "丢物品", pos = new Vector2(0.290f, 0.626f), size = 0.048f },
+        new Btn { act = "switchhands",     label = "切换手", pos = new Vector2(0.290f, 0.748f), size = 0.048f },
+        new Btn { act = "zoomview",        label = "放大", pos = new Vector2(0.503f, 0.772f), size = 0.046f },
+        // 右下
+        new Btn { act = "jump",            label = "跳跃键", pos = new Vector2(0.845f, 0.757f), size = 0.072f },
+        // 右上 / 右列
+        new Btn { act = "raw:Return",      label = "回车 OK", pos = new Vector2(0.940f, 0.166f), size = 0.046f },
+        new Btn { act = "marksmanrack",    label = "拉栓", pos = new Vector2(0.884f, 0.352f), size = 0.046f },
+        new Btn { act = "craft",           label = "制作面板", pos = new Vector2(0.952f, 0.352f), size = 0.046f },
+        new Btn { act = "marksmanunload",  label = "弹夹", pos = new Vector2(0.884f, 0.487f), size = 0.046f },
+        new Btn { act = "bark",            label = "叫卖", pos = new Vector2(0.952f, 0.487f), size = 0.046f },
+        new Btn { act = "ragdoll",         label = "布娃娃", pos = new Vector2(0.943f, 0.622f), size = 0.046f },
+        // 加速循环（1x -> 5x -> 20x）
+        new Btn { act = "cyclespeed",      label = ">", pos = new Vector2(0.952f, 0.900f), size = 0.042f },
     };
 
     private static readonly Vector2[] defPos = new Vector2[defs.Length];
@@ -110,6 +124,7 @@ public class CuTouch : MonoBehaviour
         GameObject go = new GameObject("CuTouch");
         Object.DontDestroyOnLoad(go);
         inst = go.AddComponent<CuTouch>();
+        inst.stickBtn = StickIndex();
         LoadLayout();
     }
 
@@ -122,6 +137,12 @@ public class CuTouch : MonoBehaviour
             defSize[i] = defs[i].size;
         }
         defsCaptured = true;
+    }
+
+    private static int StickIndex()
+    {
+        for (int i = 0; i < defs.Length; i++) if (defs[i].act == ACT_STICK) return i;
+        return -1;
     }
 
     private static void LoadLayout()
@@ -219,6 +240,17 @@ public class CuTouch : MonoBehaviour
 
     // 特殊动作：不在 25 个 KeyBinds 里的东西
     private const string ACT_SPEED = "cyclespeed";   // 1x -> 5x -> 20x -> 1x（标签跟着当前速度变成 > / >> / >>>）
+    private const string ACT_STICK = "stick";        // 摇杆：输出 左/右/上/蹲 四个方向
+    private const string ACT_ZOOM = "zoomview";      // 放大：按住缩小相机 orthographicSize，松手还原
+
+    // 摇杆状态
+    private int stickFinger = -1;
+    private int stickBtn = -1;
+    private Vector2 stickAnchor;
+    private static Vector2 stickOff = Vector2.zero;
+    private static readonly bool[] stickDir = new bool[4];   // 0左 1右 2上 3蹲
+    private static bool zoomOn = false;
+    private static float zoomBase = -1f;
 
     private static KeyCode KeyOf(string act)
     {
@@ -228,7 +260,11 @@ public class CuTouch : MonoBehaviour
             if (System.Enum.TryParse<KeyCode>(act.Substring(4), out k)) return k;
             return KeyCode.None;
         }
-        if (act == ACT_SPEED) return KeyCode.None;
+        if (act == ACT_SPEED || act == ACT_ZOOM || act == ACT_STICK) return KeyCode.None;
+        if (act == "stickleft") return KeyBinds.GetBind("left");
+        if (act == "stickright") return KeyBinds.GetBind("right");
+        if (act == "stickup") return KeyBinds.GetBind("up");
+        if (act == "stickdown") return KeyBinds.GetBind("down");
         return KeyBinds.GetBind(act);
     }
 
@@ -322,6 +358,14 @@ public class CuTouch : MonoBehaviour
         latchMap.Clear();
         for (int i = 0; i < defs.Length; i++) heldMap[defs[i].act] = false;
         owner.Clear();
+        for (int i = 0; i < 4; i++) stickDir[i] = false;
+        stickFinger = -1;
+        stickOff = Vector2.zero;
+        if (zoomOn)
+        {
+            zoomOn = false;
+            if (zoomBase > 0f && Camera.main != null) Camera.main.orthographicSize = zoomBase;
+        }
         CuKeys.ClearAll();
     }
 
@@ -405,7 +449,14 @@ public class CuTouch : MonoBehaviour
                 {
                     if (BtnRect(defs[b]).Contains(gp))
                     {
-                        if (defs[b].act == ACT_SPEED)
+                        if (defs[b].act == ACT_STICK)
+                        {
+                            stickFinger = fid;
+                            stickBtn = b;
+                            stickAnchor = gp;
+                            stickOff = Vector2.zero;
+                        }
+                        else if (defs[b].act == ACT_SPEED)
                         {
                             CycleSpeed();
                         }
@@ -427,6 +478,12 @@ public class CuTouch : MonoBehaviour
             }
             else if (phaseHold || phaseUp)
             {
+                if (stickFinger == fid && stickBtn >= 0 && stickBtn < defs.Length)
+                {
+                    UpdateStick(gp);
+                    if (phaseUp) { stickFinger = -1; stickOff = Vector2.zero; }
+                    continue;
+                }
                 int b;
                 if (owner.TryGetValue(fid, out b) && b >= 0 && b < defs.Length) heldMap[defs[b].act] = true;
                 if (phaseUp) owner.Remove(fid);
@@ -448,6 +505,61 @@ public class CuTouch : MonoBehaviour
             if (now && !prev) CuKeys.Press(k);
             else if (!now && prev) CuKeys.Release(k);
         }
+
+        SyncStick();
+        SyncZoom();
+    }
+
+    // 摇杆：分区判定（死区外按主轴输出四个方向之一，和原版 A/D/W/S 对齐）
+    private void UpdateStick(Vector2 gp)
+    {
+        float side = Mathf.Min(Screen.width, Screen.height) * defs[stickBtn].size * 2f;
+        float lim = side * 0.5f - side * 0.21f;
+        Vector2 d = gp - stickAnchor;
+        if (lim > 1f && d.magnitude > lim) d = d.normalized * lim;
+        stickOff = d;
+    }
+
+    private void SyncStick()
+    {
+        float side = (stickBtn >= 0 && stickBtn < defs.Length)
+            ? Mathf.Min(Screen.width, Screen.height) * defs[stickBtn].size * 2f : 200f;
+        float dz = side * 0.14f;
+        bool left = stickOff.x < -dz, right = stickOff.x > dz;
+        bool up = stickOff.y < -dz, down = stickOff.y > dz;
+        SetDir(0, "stickleft", left);
+        SetDir(1, "stickright", right);
+        SetDir(2, "stickup", up);
+        SetDir(3, "stickdown", down);
+    }
+
+    private static void SetDir(int idx, string act, bool now)
+    {
+        if (stickDir[idx] == now) return;
+        stickDir[idx] = now;
+        KeyCode k = KeyOf(act);
+        if (k == KeyCode.None) return;
+        if (now) CuKeys.Press(k);
+        else CuKeys.Release(k);
+    }
+
+    // 放大：按住把相机 orthographicSize 收到 0.72 倍（视野放大），松手原值还原
+    private static void SyncZoom()
+    {
+        Camera cam = Camera.main;
+        bool on = Held(ACT_ZOOM);
+        if (cam == null) { zoomOn = false; zoomBase = -1f; return; }
+        if (on && !zoomOn)
+        {
+            zoomBase = cam.orthographicSize;
+            zoomOn = true;
+        }
+        else if (!on && zoomOn)
+        {
+            if (zoomBase > 0f) cam.orthographicSize = zoomBase;
+            zoomOn = false;
+        }
+        if (on && zoomOn && zoomBase > 0f) cam.orthographicSize = zoomBase * 0.72f;
     }
 
     private bool ReadTouch(bool hasTouch, int i, out Vector2 gp, out int fid, out bool phaseDown, out bool phaseHold, out bool phaseUp)
@@ -579,22 +691,68 @@ public class CuTouch : MonoBehaviour
 
     private void DrawPlay()
     {
-        if (!InGame || appear <= 0.01f) return;
-        GUIStyle st = LabelStyle(0.026f);
-        Texture2D ct = CircleTex();
+        // 存档内常显：暂停、开设置页也不收（退出存档/读图才消失）
+        if (!WorldReady || appear <= 0.01f) return;
+        Texture2D wt = WhiteTex();
 
         for (int i = 0; i < defs.Length; i++)
         {
             Rect r = BtnRect(defs[i]);
+            if (defs[i].act == ACT_STICK) { DrawStick(r, wt); continue; }
             bool h = Held(defs[i].act);
-            float a = h ? 0.62f : 0.24f;
-            GUI.color = new Color(1f, 1f, 1f, a * appear);
-            if (UseCircle) GUI.DrawTexture(r, ct, ScaleMode.StretchToFill, true);
-            else GUI.Box(r, GUIContent.none);
+            BoxStyle(r, h ? 0.34f : 0.12f, h ? 0.95f : 0.62f, wt);
             GUI.color = new Color(1f, 1f, 1f, appear);
-            GUI.Label(r, LabelOf(defs[i]), st);
+            string tx = LabelOf(defs[i]);
+            GUI.Label(r, tx, FitStyle(r, tx, 0.030f));
         }
-        // 不再叠自制白色准心：光标统一由 CuCursor 用原版 cursor.png 显示
+        GUI.color = Color.white;
+    }
+
+    // 统一方格：半透明底 + 3px 描边；held 时底更亮、边更实
+    private void BoxStyle(Rect r, float fillA, float lineA, Texture2D wt)
+    {
+        GUI.color = new Color(1f, 1f, 1f, fillA * appear);
+        GUI.DrawTexture(r, wt, ScaleMode.StretchToFill, true);
+        GUI.color = new Color(1f, 1f, 1f, lineA * appear);
+        float t = 3f;
+        GUI.DrawTexture(new Rect(r.x, r.y, r.width, t), wt);
+        GUI.DrawTexture(new Rect(r.x, r.y + r.height - t, r.width, t), wt);
+        GUI.DrawTexture(new Rect(r.x, r.y, t, r.height), wt);
+        GUI.DrawTexture(new Rect(r.x + r.width - t, r.y, t, r.height), wt);
+    }
+
+    // 摇杆：外方框 + 中间可拖出的小方块
+    private void DrawStick(Rect r, Texture2D wt)
+    {
+        bool on = Mathf.Abs(stickOff.x) > 1f || Mathf.Abs(stickOff.y) > 1f;
+        BoxStyle(r, on ? 0.20f : 0.10f, on ? 0.85f : 0.55f, wt);
+        float side = r.width * 0.42f;
+        Vector2 c = new Vector2(r.x + r.width * 0.5f + stickOff.x, r.y + r.height * 0.5f + stickOff.y);
+        Rect k = new Rect(c.x - side * 0.5f, c.y - side * 0.5f, side, side);
+        GUI.color = new Color(1f, 1f, 1f, 0.50f * appear);
+        GUI.DrawTexture(k, wt, ScaleMode.StretchToFill, true);
+        GUI.color = new Color(1f, 1f, 1f, 0.80f * appear);
+        float t = 2f;
+        GUI.DrawTexture(new Rect(k.x, k.y, k.width, t), wt);
+        GUI.DrawTexture(new Rect(k.x, k.y + k.height - t, k.width, t), wt);
+        GUI.DrawTexture(new Rect(k.x, k.y, t, k.height), wt);
+        GUI.DrawTexture(new Rect(k.x + k.width - t, k.y, t, k.height), wt);
+        GUI.color = Color.white;
+    }
+
+    // 标签按方框宽度自动缩字号（长中文标签不溢出）
+    private GUIStyle FitStyle(Rect r, string text, float h)
+    {
+        GUIStyle st = new GUIStyle(GUI.skin.label);
+        st.alignment = TextAnchor.MiddleCenter;
+        st.normal.textColor = Color.white;
+        st.fontStyle = FontStyle.Bold;
+        int n = string.IsNullOrEmpty(text) ? 1 : text.Length;
+        float byH = r.height * 0.42f;
+        float byW = r.width / (n * 1.04f);
+        float fs = Mathf.Min(Mathf.Min(Screen.width, Screen.height) * h, Mathf.Min(byH, byW));
+        st.fontSize = Mathf.Max(10, Mathf.RoundToInt(fs));
+        return st;
     }
 
     private GUIStyle LabelStyle(float h)
@@ -629,9 +787,15 @@ public class CuTouch : MonoBehaviour
         {
             Rect r = BtnRect(defs[i]);
             bool act = (i == activeBtn);
-            GUI.color = new Color(1f, 1f, 1f, 0.85f);
-            if (UseCircle) GUI.DrawTexture(r, ct, ScaleMode.StretchToFill, true);
-            else GUI.Box(r, GUIContent.none);
+            if (defs[i].act == ACT_STICK)
+            {
+                BoxStyle(r, 0.14f, 0.60f, wt);
+                float kside = r.width * 0.42f;
+                Rect k = new Rect(r.x + r.width * 0.5f - kside * 0.5f, r.y + r.height * 0.5f - kside * 0.5f, kside, kside);
+                GUI.color = new Color(1f, 1f, 1f, 0.45f);
+                GUI.DrawTexture(k, wt, ScaleMode.StretchToFill, true);
+            }
+            else BoxStyle(r, 0.16f, 0.85f, wt);
             if (act)
             {
                 GUI.color = new Color(1f, 0.85f, 0.2f, 0.9f);
@@ -641,7 +805,8 @@ public class CuTouch : MonoBehaviour
                 GUI.DrawTexture(new Rect(r.x + r.width - 3f, r.y - 3f, 6f, r.height + 6f), wt);
             }
             GUI.color = Color.white;
-            GUI.Label(r, LabelOf(defs[i]), st);
+            string tx = LabelOf(defs[i]);
+            GUI.Label(r, tx, FitStyle(r, tx, 0.030f));
         }
 
         // 顶部提示
