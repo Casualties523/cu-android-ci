@@ -371,6 +371,7 @@ jobs:
           python ci\fix_scripts.py ExportedProject\Assets\Scripts\Assembly-CSharp
           python ci\fix_touch.py ExportedProject
           python ci\fix_input.py ExportedProject
+          python ci\fix_settings_entry.py ExportedProject
           Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Body.cs -Pattern 'CollisionDetectionMode2D.Discrete' | Measure-Object | ForEach-Object { Write-Host "discrete_hits=$($_.Count)" }
           "cu_keys=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\*.cs -Pattern 'CuKeys.GetKey' -List | Measure-Object).Count)"
 

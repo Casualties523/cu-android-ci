@@ -4,12 +4,11 @@ using UnityEngine;
 // 安卓触屏层：左下四方向键（左/右/蹲/上）+ 右下动作键，全部圆形，可拖动改位置并保存。
 // 不依赖 EventSystem/UIToolkit，直接读 Input.touches 自己判命中，OnGUI 自绘。
 //
-// r131 起两件事变了：
-// 1) 只"进游戏后才活"：主菜单/设置/暂停/读图时整层不画也不吃输入（防误触），
-//    进场后 0.8 秒淡入（"慢慢显现"）。
-// 2) 按键状态写进 CuKeys 转发层：游戏里所有 Input.GetKey* 都被改成读 CuKeys，
-//    于是 25 个 KeyBinds 动作（制作/医疗/拉栓/弹匣…）任意一处调用点都能被虚拟键触发。
-// 3) 按下时记归属手指：手指从旁边滑进按钮不再算按下（原来的滑入误触源）。
+// r131：只"进游戏后才活"（主菜单/设置/暂停/读图不画也不吃输入），进场 0.8 秒淡入；
+//       按键状态写进 CuKeys，游戏里所有 Input.GetKey* 都从这里读；
+//       按下时记归属手指，手指从旁边滑进按钮不再算按下。
+// r132：设置→控制→「触屏按键布局」进编辑态（暂停中也能画）：点阵网格 + 全部键位高亮，
+//       拖动移位，按住 0.5 秒后左右滑动改直径，底部 保存 / 重置默认 / 返回。
 [DefaultExecutionOrder(-10000)]
 public class CuTouch : MonoBehaviour
 {
@@ -18,6 +17,9 @@ public class CuTouch : MonoBehaviour
     public static bool EditMode = false;
     public static bool UseCircle = true;
     public static Vector2 Stick = Vector2.zero;
+
+    private const float SIZE_MIN = 0.030f;
+    private const float SIZE_MAX = 0.115f;
 
     private class Btn
     {
@@ -42,26 +44,51 @@ public class CuTouch : MonoBehaviour
         new Btn { act = "toggleinventory", label = "包", pos = new Vector2(0.780f, 0.620f), size = 0.052f },
     };
 
+    private static readonly Vector2[] defPos = new Vector2[defs.Length];
+    private static readonly float[] defSize = new float[defs.Length];
+    private static bool defsCaptured = false;
+
     private static readonly Dictionary<string, bool> heldMap = new Dictionary<string, bool>();
     private static readonly Dictionary<string, float> downMap = new Dictionary<string, float>();
     private readonly Dictionary<int, int> owner = new Dictionary<int, int>();
 
-    private int dragFinger = -1;
-    private int dragBtn = -1;
     private static Texture2D circleTex;
+    private static Texture2D whiteTex;
     private static float appear;
 
-    // 只在这一层为真时虚拟键才活：有存档、世界已生成、不在过场、没开暂停/设置
-    public static bool InGame
+    // 编辑态手势
+    private int pressFinger = -1;
+    private int activeBtn = -1;
+    private Vector2 pressGp;
+    private Vector2 pressPos0;
+    private float pressSize0;
+    private float pressT;
+    private bool moved;
+    private bool scaling;
+    private int barFinger = -1;
+    private int barHit = -1;
+
+    // 进存档了（世界存在、不在生成/过场、相机在）——"能不能用触屏键"的硬条件
+    public static bool WorldReady
     {
         get
         {
             WorldGeneration w = WorldGeneration.world;
             if (w == null || !w.worldExists || w.generatingWorld) return false;
             if (w.cutsceneActive) return false;
+            if (PlayerCamera.main == null) return false;
+            return true;
+        }
+    }
+
+    // 真正在玩：没有暂停、没开设置页
+    public static bool InGame
+    {
+        get
+        {
+            if (!WorldReady) return false;
             if (PauseHandler.paused) return false;
             if (SettingsMenu.instance != null) return false;
-            if (PlayerCamera.main == null) return false;
             return true;
         }
     }
@@ -70,29 +97,97 @@ public class CuTouch : MonoBehaviour
     private static void Boot()
     {
         if (inst != null) return;
+        CaptureDefaults();
         GameObject go = new GameObject("CuTouch");
         Object.DontDestroyOnLoad(go);
         inst = go.AddComponent<CuTouch>();
         LoadLayout();
     }
 
-    private static void LoadLayout()
+    private static void CaptureDefaults()
     {
+        if (defsCaptured) return;
         for (int i = 0; i < defs.Length; i++)
         {
-            defs[i].pos.x = PlayerPrefs.GetFloat("cutouch." + defs[i].act + ".x", defs[i].pos.x);
-            defs[i].pos.y = PlayerPrefs.GetFloat("cutouch." + defs[i].act + ".y", defs[i].pos.y);
+            defPos[i] = defs[i].pos;
+            defSize[i] = defs[i].size;
+        }
+        defsCaptured = true;
+    }
+
+    private static void LoadLayout()
+    {
+        CaptureDefaults();
+        for (int i = 0; i < defs.Length; i++)
+        {
+            defs[i].pos.x = PlayerPrefs.GetFloat("cutouch." + defs[i].act + ".x", defPos[i].x);
+            defs[i].pos.y = PlayerPrefs.GetFloat("cutouch." + defs[i].act + ".y", defPos[i].y);
+            defs[i].size = PlayerPrefs.GetFloat("cutouch." + defs[i].act + ".s", defSize[i]);
+            defs[i].size = Mathf.Clamp(defs[i].size, SIZE_MIN, SIZE_MAX);
         }
     }
 
     public static void SaveLayout()
     {
+        CaptureDefaults();
         for (int i = 0; i < defs.Length; i++)
         {
             PlayerPrefs.SetFloat("cutouch." + defs[i].act + ".x", defs[i].pos.x);
             PlayerPrefs.SetFloat("cutouch." + defs[i].act + ".y", defs[i].pos.y);
+            PlayerPrefs.SetFloat("cutouch." + defs[i].act + ".s", defs[i].size);
         }
         PlayerPrefs.Save();
+    }
+
+    public static void ResetLayout()
+    {
+        CaptureDefaults();
+        for (int i = 0; i < defs.Length; i++)
+        {
+            defs[i].pos = defPos[i];
+            defs[i].size = defSize[i];
+        }
+        SaveLayout();
+    }
+
+    // 进编辑态：暂停中也要能画，所以不看 InGame
+    public static void BeginEdit()
+    {
+        if (!WorldReady) return;
+        LoadLayout();
+        EditMode = true;
+        appear = 1f;
+        if (inst != null) inst.ResetGesture();
+    }
+
+    private void ResetGesture()
+    {
+        pressFinger = -1;
+        activeBtn = -1;
+        barFinger = -1;
+        barHit = -1;
+        moved = false;
+        scaling = false;
+        owner.Clear();
+        ReleaseAll();
+    }
+
+    // 设置页「触屏按键布局」那一行点了：先进编辑态，再把设置页关掉。
+    // 设置页是从暂停菜单开的，所以退出编辑时 EndEdit 会把暂停解除、回到游戏。
+    public static void OpenFromSettings()
+    {
+        if (!WorldReady) return;
+        BeginEdit();
+        if (SettingsMenu.instance != null) SettingsMenu.instance.Close();
+    }
+
+    public static void EndEdit(bool save)
+    {
+        EditMode = false;
+        if (save) SaveLayout();
+        else LoadLayout();
+        if (inst != null) inst.ResetGesture();
+        if (PauseHandler.main != null && PauseHandler.main.isPaused) PauseHandler.TogglePause();
     }
 
     public static bool Held(string act)
@@ -109,7 +204,6 @@ public class CuTouch : MonoBehaviour
         return downMap.TryGetValue(act, out t) && Time.unscaledTime - t < 0.15f;
     }
 
-    // 动作 -> 当前键位（跟着玩家在设置里改的键走）
     private static KeyCode KeyOf(string act)
     {
         return KeyBinds.GetBind(act);
@@ -132,6 +226,16 @@ public class CuTouch : MonoBehaviour
         return new Rect(Screen.width - d - 8f, 8f, d, d);
     }
 
+    private static Rect BarRect(int i)
+    {
+        float w = Mathf.Min(Screen.width * 0.21f, 460f);
+        float h = Mathf.Min(Screen.height * 0.11f, 130f);
+        float gap = w * 0.08f;
+        float total = w * 3f + gap * 2f;
+        float x0 = (Screen.width - total) * 0.5f;
+        return new Rect(x0 + i * (w + gap), Screen.height - h - h * 0.35f, w, h);
+    }
+
     private static Texture2D CircleTex()
     {
         if (circleTex != null) return circleTex;
@@ -146,7 +250,8 @@ public class CuTouch : MonoBehaviour
                 float dx = (x + 0.5f - r) / r;
                 float dy = (y + 0.5f - r) / r;
                 float d = Mathf.Sqrt(dx * dx + dy * dy);
-                float ring = d > 0.80f ? 1.25f : 1f;
+                // 88% 处压一圈细边，边缘更清楚
+                float ring = (d > 0.86f && d < 0.94f) ? 1.35f : 1f;
                 float a = Mathf.Clamp01((1f - d) * 6f) * ring;
                 circleTex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
             }
@@ -155,20 +260,45 @@ public class CuTouch : MonoBehaviour
         return circleTex;
     }
 
+    private static Texture2D WhiteTex()
+    {
+        if (whiteTex != null) return whiteTex;
+        whiteTex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+        whiteTex.hideFlags = HideFlags.HideAndDontSave;
+        whiteTex.SetPixel(0, 0, Color.white);
+        whiteTex.Apply();
+        return whiteTex;
+    }
+
     private void ReleaseAll()
     {
         for (int i = 0; i < defs.Length; i++) heldMap[defs[i].act] = false;
         owner.Clear();
-        dragFinger = -1;
-        dragBtn = -1;
         CuKeys.ClearAll();
     }
+
+    // ---------------------------------------------------------------- 播放态
 
     private void Update()
     {
         CuKeys.BeginFrame();
 
-        if (!Enabled || !InGame)
+        if (!Enabled)
+        {
+            ReleaseAll();
+            appear = 0f;
+            return;
+        }
+
+        if (EditMode)
+        {
+            appear = 1f;
+            ReleaseAll();
+            HandleEditInput();
+            return;
+        }
+
+        if (!InGame)
         {
             ReleaseAll();
             appear = 0f;
@@ -184,50 +314,9 @@ public class CuTouch : MonoBehaviour
 
         for (int i = 0; i < n; i++)
         {
-            Vector2 raw; int fid; bool phaseDown, phaseHold, phaseUp;
-            if (hasTouch)
-            {
-                Touch t = Input.GetTouch(i);
-                raw = t.position; fid = t.fingerId;
-                phaseDown = t.phase == TouchPhase.Began;
-                phaseHold = t.phase == TouchPhase.Moved || t.phase == TouchPhase.Stationary;
-                phaseUp = t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled;
-            }
-            else
-            {
-                raw = Input.mousePosition; fid = -99;
-                phaseDown = Input.GetMouseButtonDown(0);
-                phaseHold = Input.GetMouseButton(0);
-                phaseUp = Input.GetMouseButtonUp(0);
-            }
-            Vector2 gp = ToGui(raw);
+            Vector2 gp; int fid; bool phaseDown, phaseHold, phaseUp;
+            if (!ReadTouch(hasTouch, i, out gp, out fid, out phaseDown, out phaseHold, out phaseUp)) continue;
 
-            if (phaseDown && GearRect().Contains(gp))
-            {
-                EditMode = !EditMode;
-                if (!EditMode) SaveLayout();
-                continue;
-            }
-
-            if (EditMode)
-            {
-                if (phaseDown)
-                {
-                    for (int b = 0; b < defs.Length; b++)
-                    {
-                        if (BtnRect(defs[b]).Contains(gp)) { dragFinger = fid; dragBtn = b; break; }
-                    }
-                }
-                if (dragFinger == fid && dragBtn >= 0 && phaseHold)
-                {
-                    Vector2 np = new Vector2(gp.x / Screen.width, gp.y / Screen.height);
-                    defs[dragBtn].pos = Vector2.Lerp(defs[dragBtn].pos, np, 0.5f);
-                }
-                if (phaseUp && dragFinger == fid) { dragFinger = -1; dragBtn = -1; SaveLayout(); }
-                continue;
-            }
-
-            // 按下那一刻决定归属：之后这根手指不管滑到哪儿都只按着那一个键
             if (phaseDown)
             {
                 for (int b = 0; b < defs.Length; b++)
@@ -249,52 +338,243 @@ public class CuTouch : MonoBehaviour
             }
         }
 
-        // 把本帧的按下状态写进 CuKeys（游戏侧所有 Input.GetKey* 都从这里读）
         for (int i = 0; i < defs.Length; i++)
         {
             Btn b = defs[i];
             bool now = heldMap[b.act];
             KeyCode k = KeyOf(b.act);
             bool prev = CuKeys.GetKeyRaw(k);
-            if (now && !prev) { CuKeys.Press(k); }
-            else if (!now && prev) { CuKeys.Release(k); }
+            if (now && !prev) CuKeys.Press(k);
+            else if (!now && prev) CuKeys.Release(k);
         }
+    }
+
+    private bool ReadTouch(bool hasTouch, int i, out Vector2 gp, out int fid, out bool phaseDown, out bool phaseHold, out bool phaseUp)
+    {
+        Vector2 raw;
+        if (hasTouch)
+        {
+            Touch t = Input.GetTouch(i);
+            raw = t.position;
+            fid = t.fingerId;
+            phaseDown = t.phase == TouchPhase.Began;
+            phaseHold = t.phase == TouchPhase.Moved || t.phase == TouchPhase.Stationary;
+            phaseUp = t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled;
+        }
+        else
+        {
+            raw = Input.mousePosition;
+            fid = -99;
+            phaseDown = Input.GetMouseButtonDown(0);
+            phaseHold = Input.GetMouseButton(0);
+            phaseUp = Input.GetMouseButtonUp(0);
+        }
+        gp = ToGui(raw);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- 编辑态
+
+    private void HandleEditInput()
+    {
+        bool hasTouch = Input.touchCount > 0;
+        int n = hasTouch ? Input.touchCount : 0;
+        if (!hasTouch && (Input.GetMouseButton(0) || Input.GetMouseButtonDown(0) || Input.GetMouseButtonUp(0))) n = 1;
+
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 gp; int fid; bool phaseDown, phaseHold, phaseUp;
+            if (!ReadTouch(hasTouch, i, out gp, out fid, out phaseDown, out phaseHold, out phaseUp)) continue;
+
+            if (phaseDown)
+            {
+                barHit = -1;
+                for (int b = 0; b < 3; b++)
+                {
+                    if (BarRect(b).Contains(gp)) { barFinger = fid; barHit = b; break; }
+                }
+                if (barHit >= 0) continue;
+
+                for (int b = 0; b < defs.Length; b++)
+                {
+                    if (BtnRect(defs[b]).Contains(gp))
+                    {
+                        pressFinger = fid;
+                        activeBtn = b;
+                        pressGp = gp;
+                        pressPos0 = defs[b].pos;
+                        pressSize0 = defs[b].size;
+                        pressT = Time.unscaledTime;
+                        moved = false;
+                        scaling = false;
+                        break;
+                    }
+                }
+                continue;
+            }
+
+            if (phaseHold || phaseUp)
+            {
+                if (barFinger == fid && barHit >= 0)
+                {
+                    if (phaseUp)
+                    {
+                        int hit = barHit;
+                        barFinger = -1;
+                        barHit = -1;
+                        FireBar(hit);
+                    }
+                    continue;
+                }
+
+                if (pressFinger == fid && activeBtn >= 0)
+                {
+                    Btn b = defs[activeBtn];
+                    Vector2 d = gp - pressGp;
+                    float md = Mathf.Min(Screen.width, Screen.height);
+
+                    if (!scaling)
+                    {
+                        if (!moved && d.magnitude > md * 0.014f) moved = true;
+                        if (!moved && Time.unscaledTime - pressT > 0.5f) scaling = true;
+                        if (moved)
+                        {
+                            b.pos = new Vector2(
+                                Mathf.Clamp01(pressPos0.x + d.x / Screen.width),
+                                Mathf.Clamp01(pressPos0.y + d.y / Screen.height));
+                        }
+                    }
+                    if (scaling)
+                    {
+                        b.size = Mathf.Clamp(pressSize0 + d.x / (md * 3.2f), SIZE_MIN, SIZE_MAX);
+                    }
+
+                    if (phaseUp)
+                    {
+                        pressFinger = -1;
+                        activeBtn = -1;
+                        moved = false;
+                        scaling = false;
+                        SaveLayout();
+                    }
+                }
+            }
+        }
+    }
+
+    private void FireBar(int hit)
+    {
+        if (hit == 0) EndEdit(true);
+        else if (hit == 1) ResetLayout();
+        else EndEdit(false);
     }
 
     private void OnGUI()
     {
-        if (!Enabled || !InGame || appear <= 0.01f) return;
-        GUIStyle st = new GUIStyle(GUI.skin.label);
-        st.alignment = TextAnchor.MiddleCenter;
-        st.fontSize = Mathf.RoundToInt(Mathf.Min(Screen.width, Screen.height) * 0.026f);
-        st.normal.textColor = Color.white;
-        st.fontStyle = FontStyle.Bold;
+        if (!Enabled) return;
+        if (EditMode) DrawEdit();
+        else DrawPlay();
+    }
 
+    private void DrawPlay()
+    {
+        if (!InGame || appear <= 0.01f) return;
+        GUIStyle st = LabelStyle(0.026f);
         Texture2D ct = CircleTex();
 
         for (int i = 0; i < defs.Length; i++)
         {
             Rect r = BtnRect(defs[i]);
             bool h = Held(defs[i].act);
-            float a = EditMode ? 0.45f : (h ? 0.62f : 0.24f);
+            float a = h ? 0.62f : 0.24f;
             GUI.color = new Color(1f, 1f, 1f, a * appear);
             if (UseCircle) GUI.DrawTexture(r, ct, ScaleMode.StretchToFill, true);
             else GUI.Box(r, GUIContent.none);
-            GUI.color = new Color(1f, 1f, 1f, (EditMode ? 0.8f : 1f) * appear);
+            GUI.color = new Color(1f, 1f, 1f, appear);
             GUI.Label(r, defs[i].label, st);
         }
 
-        if (EditMode)
+        Rect gr = GearRect();
+        GUI.color = new Color(1f, 1f, 1f, 0.18f * appear);
+        GUI.DrawTexture(gr, ct, ScaleMode.StretchToFill, true);
+        GUI.color = new Color(1f, 1f, 1f, 0.45f * appear);
+        GUI.Label(gr, "键", st);
+        GUI.color = Color.white;
+    }
+
+    private GUIStyle LabelStyle(float h)
+    {
+        GUIStyle st = new GUIStyle(GUI.skin.label);
+        st.alignment = TextAnchor.MiddleCenter;
+        st.fontSize = Mathf.RoundToInt(Mathf.Min(Screen.width, Screen.height) * h);
+        st.normal.textColor = Color.white;
+        st.fontStyle = FontStyle.Bold;
+        return st;
+    }
+
+    private void DrawEdit()
+    {
+        Texture2D wt = WhiteTex();
+        Texture2D ct = CircleTex();
+        GUIStyle st = LabelStyle(0.026f);
+        GUIStyle small = LabelStyle(0.020f);
+
+        // 半透明黑底：挡住底下的游戏画面细节，但还能看见世界轮廓
+        GUI.color = new Color(0f, 0f, 0f, 0.62f);
+        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), wt, ScaleMode.StretchToFill, true);
+
+        // 点阵网格：短边 1/12 一格
+        float cell = Mathf.Min(Screen.width, Screen.height) / 12f;
+        GUI.color = new Color(1f, 1f, 1f, 0.09f);
+        for (float x = cell; x < Screen.width; x += cell) GUI.DrawTexture(new Rect(x, 0f, 1f, Screen.height), wt);
+        for (float y = cell; y < Screen.height; y += cell) GUI.DrawTexture(new Rect(0f, y, Screen.width, 1f), wt);
+
+        // 键位
+        for (int i = 0; i < defs.Length; i++)
         {
-            GUI.color = new Color(1f, 0.85f, 0.2f, 0.95f * appear);
-            GUI.Label(new Rect(0f, 8f, Screen.width, 44f), "键位编辑：拖动任意键调整位置，松手自动保存", st);
+            Rect r = BtnRect(defs[i]);
+            bool act = (i == activeBtn);
+            GUI.color = new Color(1f, 1f, 1f, 0.85f);
+            if (UseCircle) GUI.DrawTexture(r, ct, ScaleMode.StretchToFill, true);
+            else GUI.Box(r, GUIContent.none);
+            if (act)
+            {
+                GUI.color = new Color(1f, 0.85f, 0.2f, 0.9f);
+                GUI.DrawTexture(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, 6f), wt);
+                GUI.DrawTexture(new Rect(r.x - 3f, r.y + r.height - 3f, r.width + 6f, 6f), wt);
+                GUI.DrawTexture(new Rect(r.x - 3f, r.y - 3f, 6f, r.height + 6f), wt);
+                GUI.DrawTexture(new Rect(r.x + r.width - 3f, r.y - 3f, 6f, r.height + 6f), wt);
+            }
+            GUI.color = Color.white;
+            GUI.Label(r, defs[i].label, st);
         }
 
-        Rect gr = GearRect();
-        GUI.color = new Color(1f, 1f, 1f, (EditMode ? 0.85f : 0.35f) * appear);
-        GUI.DrawTexture(gr, ct, ScaleMode.StretchToFill, true);
-        GUI.color = new Color(1f, 1f, 1f, appear);
-        GUI.Label(gr, "键", st);
+        // 顶部提示
+        GUI.color = new Color(1f, 0.85f, 0.2f, 0.95f);
+        string tip;
+        if (scaling && activeBtn >= 0)
+            tip = "键位调整：左右滑动改大小  直径 " + Mathf.RoundToInt(defs[activeBtn].size * 200f) + "%";
+        else if (moved && activeBtn >= 0)
+            tip = "键位调整：拖动移位，松手自动保存";
+        else
+            tip = "拖动移位 · 按住 0.5 秒后左右滑动改大小 · 底部可保存/重置/返回";
+        GUI.Label(new Rect(0f, Screen.height * 0.04f, Screen.width, 80f), tip, small);
+
+        // 底部条
+        string[] names = new string[] { "保存", "重置默认", "返回" };
+        for (int b = 0; b < 3; b++)
+        {
+            Rect r = BarRect(b);
+            GUI.color = new Color(1f, 1f, 1f, 0.16f);
+            GUI.DrawTexture(r, wt, ScaleMode.StretchToFill, true);
+            GUI.color = new Color(1f, 1f, 1f, 0.85f);
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, 3f), wt);
+            GUI.DrawTexture(new Rect(r.x, r.y + r.height - 3f, r.width, 3f), wt);
+            GUI.DrawTexture(new Rect(r.x, r.y, 3f, r.height), wt);
+            GUI.DrawTexture(new Rect(r.x + r.width - 3f, r.y, 3f, r.height), wt);
+            GUI.color = Color.white;
+            GUI.Label(r, names[b], st);
+        }
         GUI.color = Color.white;
     }
 }
