@@ -182,7 +182,16 @@ jobs:
           $h = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'ci' }
           $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/issues/1/comments"
           Write-Host ("token-len=" + ($env:GH_TOKEN | Measure-Object -Character).Characters)
-          # 只发 ntfy：写 issue 评论会给订阅者发邮件，用户明确嫌吵。
+          # 诊断只发 ntfy；邮件通道单独一个 Mail()，只在"给了新登录链接"和"授权成功"时各发一条，
+          # 避免把邮箱刷爆（用户要求：链接进邮箱，别的别进）。
+          function Mail($t) {
+            for ($k = 0; $k -lt 2; $k++) {
+              try { Invoke-RestMethod -Method Post -Uri $uri -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((@{ body = $t } | ConvertTo-Json))) -TimeoutSec 25 | Out-Null; return $true }
+              catch { Start-Sleep -Seconds 2 }
+            }
+            return $false
+          }
+
           function Pub($t) {
             for ($k = 0; $k -lt 3; $k++) {
               try {
@@ -216,6 +225,7 @@ jobs:
           }
 
           $signed = $false
+          $lastMail = (Get-Date).AddMinutes(-11)
           # 0) 先看刚落地的 ulf 是否已经带 Personal（有就不碰 CLI 的交互式登录）
           $st = CliRun @('license','status','--no-banner','--color','never') 60
           Write-Host ("license-status: " + ($st -replace '\s+',' '))
@@ -249,6 +259,11 @@ jobs:
             }
             Write-Host "rot=$rot URL=$url"
             Pub "SIGNIN_URL=$url"
+            # 每轮都发链接邮件会很吵：多轮轮换下只在"授权还没成功且离上次发信超过 10 分钟"时补一封
+            if ($rot -eq 1 -or ((Get-Date) - $lastMail).TotalMinutes -ge 10) {
+              Mail ("SIGNIN_URL=" + $url + "`n`n（4 分钟内有效，过期我会再发新的）")
+              $lastMail = Get-Date
+            }
             # 兜底通道：把 URL 塞进独立分支的提交里（工作流 token 已有 contents:write）
             try {
               git -c user.name=ci -c user.email=ci@localhost commit --allow-empty -q -m "SIGNIN_URL=$url"
@@ -290,13 +305,14 @@ jobs:
             Pub ("PHASE rot" + $rot + " expired exited=" + $proc.HasExited + " | " + $lt)
             try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
           }
-          if (-not $signed) { Write-Host 'NOT_SIGNED_IN'; Pub 'PHASE give-up'; exit 1 }
+          if (-not $signed) { Write-Host 'NOT_SIGNED_IN'; Pub 'PHASE give-up'; Mail '授权未完成：这一轮没等到登录，构建已中止。'; exit 1 }
 
           $act = CliRun @('license','activate','--personal','--accept-eula','--no-banner','--color','never') 120
           Write-Host $act
           $ls = CliRun @('license','status','--no-banner','--color','never') 60
           Write-Host $ls
           Pub ("PHASE license | " + (($ls -replace '\s+',' ')))
+          Mail ("授权已通过 | " + (($ls -replace '\s+',' ')) + "`n`n构建在跑了，出包我直接发文件。")
           Get-ChildItem "$env:LOCALAPPDATA\Unity\licenses" -ErrorAction SilentlyContinue | Select Name,Length
           Write-Host 'LICENSE_STEP_DONE'
           exit 0
