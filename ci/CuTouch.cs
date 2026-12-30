@@ -81,6 +81,7 @@ public class CuTouch : MonoBehaviour
     private static Texture2D circleTex;
     private static Texture2D whiteTex;
     private static float appear;
+    private static bool suppressPrev;
 
     // 编辑态手势
     private int pressFinger = -1;
@@ -373,6 +374,14 @@ public class CuTouch : MonoBehaviour
         return whiteTex;
     }
 
+    // 商人交易界面开着时整层触屏键收起：它既挡视线也挡光标。
+    // 光标拖动必须继续（交易界面只能靠光标点），按键则一律不响应。
+    private static bool UiSuppressed()
+    {
+        PlayerCamera pc = PlayerCamera.main;
+        return pc != null && pc.tradeMenu != null && pc.tradeMenu.activeSelf;
+    }
+
     private void ReleaseAll()
     {
         latchMap.Clear();
@@ -429,6 +438,23 @@ public class CuTouch : MonoBehaviour
 
         for (int i = 0; i < defs.Length; i++) heldMap[defs[i].act] = false;
 
+        bool suppress = UiSuppressed();
+        if (suppress && !suppressPrev)
+        {
+            // 交易界面刚打开：把按着的虚拟键全部松掉，别让左键/拉栓卡在按下状态
+            owner.Clear();
+            latchMap.Clear();
+            stickFinger = -1;
+            stickOff = Vector2.zero;
+            for (int b = 0; b < defs.Length; b++)
+            {
+                KeyCode kk = KeyOf(defs[b].act);
+                if (CuKeys.GetKeyRaw(kk)) CuKeys.Release(kk);
+            }
+            for (int i2 = 0; i2 < 4; i2++) stickDir[i2] = false;
+        }
+        suppressPrev = suppress;
+
         bool hasTouch = Input.touchCount > 0;
         int n = hasTouch ? Input.touchCount : 0;
         if (!hasTouch && (Input.GetMouseButton(0) || Input.GetMouseButtonDown(0))) n = 1;
@@ -441,10 +467,16 @@ public class CuTouch : MonoBehaviour
             // 这根手指没落在任何虚拟键上 -> 它是在拖光标（相对拖动，不是指哪跳哪）
             // 暂停 / 设置页打开时（InGame=false）不拖光标：光标冻结、由画布直接点按
             bool onButton = false;
-            for (int b = 0; b < defs.Length; b++)
+            if (!suppress)
             {
-                if (BtnRect(defs[b]).Contains(gp)) { onButton = true; break; }
+                for (int b = 0; b < defs.Length; b++)
+                {
+                    if (BtnRect(defs[b]).Contains(gp)) { onButton = true; break; }
+                }
             }
+            // 正在拖光标的那根手指，划过任何按键都不算"按在按键上"：否则光标
+            // 拖到按键那片区域就停住不动，手感上就是断触。
+            if (fid == aimFinger) onButton = false;
             if (!onButton && !InGame)
             {
                 if (phaseUp && fid == aimFinger) aimFinger = -1;
@@ -475,7 +507,7 @@ public class CuTouch : MonoBehaviour
                 aimFinger = -1;
             }
 
-            if (phaseDown)
+            if (phaseDown && !suppress)
             {
                 for (int b = 0; b < defs.Length; b++)
                 {
@@ -725,6 +757,7 @@ public class CuTouch : MonoBehaviour
     {
         // 只在实际操控时出现：存档内、没暂停、没开设置页（编辑态走 DrawEdit）
         if (!WorldReady || !InGame || appear <= 0.01f) return;
+        if (UiSuppressed()) return;   // 交易界面里把键位整层收起
         Texture2D wt = WhiteTex();
 
         for (int i = 0; i < defs.Length; i++)
