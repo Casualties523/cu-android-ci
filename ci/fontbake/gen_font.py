@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""离线全量烘焙 TMP 字体资产 —— 单图集版 (r51)。
+"""离线全量烘焙 TMP 字体资产 —— 单图集版 (r51，r157 起位图编码)。
 
 为什么必须是"一张图集 + 一个 FontAsset"：
   TMP 的一个文本框只挂一个材质，一个材质只有一张 _MainTex。中文经 fallback 取字形
@@ -123,7 +123,12 @@ def main():
                 sdf=None, rx=0, ry=0, rw=0, rh=0))
             continue
         gray = render_glyph(font_pil, ch, px_w, px_h, x0, y1, S)
-        sdf = to_sdf(gray)
+        # r157：回到原版编码 —— 位图 alpha（不做距离场）。
+        # 原资产 m_AtlasRenderMode 是"位图/光栅"那一路，图集里存的就是字形本身的
+        # 抗锯齿灰度。之前改存 SDF 后，渲染器不管按哪种读法都会把边缘摊开/削细，
+        # 小字号就发糊、笔画发细（实机："模糊""小的可怜"）。位图 + 原样取 alpha
+        # 才是原版观感。
+        sdf = gray
         glyphs.append(dict(
             uni=uni, idx=uni,
             mw=float(x1 - x0) * S, mh=float(y1 - y0) * S,

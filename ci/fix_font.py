@@ -346,15 +346,18 @@ def verify():
         print("verify atlasMeta topFormat=%s platformFormat=%s compression=%s  %s"
               % (tf.group(1) if tf else "?", ptc.group(1) if ptc else "?", ptc.group(2) if ptc else "?",
                  "OK" if ptc and ptc.group(1) == "1" and ptc.group(2) == "0" else "BAD"))
-        # v10：世界空间台词是"102px 字形缩到屏上 ~30px"，没有 mip 就是 L0 双线性硬采，
-        # 笔画断成点阵、字看起来糊/空心（r154 实机）。必须开 mip + 三线性。
+        # r157：图集回到位图编码，配套要求是"不生成 mip、双线性"——和原版一致。
+        # 位图 + mip 只会把小字号糊成灰块；位图 + SDF 阈值化会把笔画削细。
         mi = re.search(r"\n    enableMipMap:\s*(\d+)", mt)
         fm = re.search(r"\n    filterMode:\s*(\d+)", mt)
-        mip_ok = bool(mi and mi.group(1) == "1" and fm and fm.group(1) == "2")
-        print("verify atlasMeta mipmap=%s filter=%s  %s"
-              % (mi.group(1) if mi else "?", fm.group(1) if fm else "?", "OK" if mip_ok else "BAD"))
-        if not mip_ok:
-            raise SystemExit("FATAL: 字体图集没开 mipmaps/三线性（世界空间文字会断笔画）")
+        bm = re.search(r"\n    mipBias:\s*(-?[\d.]+)", mt)
+        ok = bool(mi and mi.group(1) == "0" and fm and fm.group(1) == "1"
+                  and bm and float(bm.group(1)) == 0.0)
+        print("verify atlasMeta bitmap(mipmap=%s filter=%s mipBias=%s)  %s"
+              % (mi.group(1) if mi else "?", fm.group(1) if fm else "?",
+                 bm.group(1) if bm else "?", "OK" if ok else "BAD"))
+        if not ok:
+            raise SystemExit("FATAL: 字体图集必须是不带 mip 的位图（mipmap=0/filter=1/mipBias=0）")
     # 抽查 fallback 是否只剩这一项
     for f in EN_FONTS:
         q = os.path.join(mb, f + ".asset")

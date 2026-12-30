@@ -1818,16 +1818,15 @@ SH_SDF = r'''Shader "%(NAME)s"
 
             fixed4 frag (v2f i) : SV_Target
             {
+                // r157：图集回到原版编码（位图抗锯齿灰度），alpha 就是覆盖率，原样取用。
+                // 这里绝不能再套距离场阈值化：位图字形的 1 像素边缘被阈值化后会削细，
+                // 小字号直接变成"发细、看不清"。SDF 那套只在图集真是距离场时才成立。
                 float d = tex2D(_MainTex, i.uv).a;
-                float w = max(fwidth(d), 1e-5);
-                // 阈值带按屏幕导数定宽，并压到 0.75 像素：原版 TMP 在小字号下就是"边缘偏硬、
-                // 略带锯齿"的观感。之前是 2 像素（*0.5），细笔画被摊成灰雾，实机就是"糊"。
-                float a = saturate((d - 0.5) / w * 1.3 + 0.5);
+                float a = d;
                 fixed4 col = _FaceColor * i.color;
                 if (_OutlineWidth > 0.001)
                 {
-                    float aw = max(fwidth(d), 1e-5);
-                    float oa = saturate((d - 0.5 + _OutlineWidth * 0.5) / aw + 0.5);
+                    float oa = saturate(d + _OutlineWidth * 0.5);
                     col = lerp(_OutlineColor * fixed4(i.color.rgb, 1), col, a);
                     a = lerp(oa, a, a);
                     a = max(a, oa * _OutlineColor.a);
