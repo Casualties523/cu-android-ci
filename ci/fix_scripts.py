@@ -77,6 +77,18 @@ for path in sorted(glob.glob(os.path.join(root, "*.cs"))):
     if old_lq in out:
         out = out.replace(old_lq, new_lq, 1)
 
+    # 5) 骨折/脱臼图标在征血面板上显示成白方块：AssetRipper 导出的 Sprite 资产
+    #    网格/UV 数据是坏的，Image 拿到手就画白块（图本身在，原版正常）。
+    #    改成用同一张贴图现场重建一个等效 Sprite（尺寸/轴心沿用资产值）。
+    old_fr = "\t\t\tlimbFractureImage.sprite = limbFracturedSprite;"
+    new_fr = "\t\t\tlimbFractureImage.sprite = CuRes.FixSprite(limbFracturedSprite, 33.33333f, \"fracture\");"
+    old_dis = "\t\t\tlimbFractureImage.sprite = limbDislocatedSprite;"
+    new_dis = "\t\t\tlimbFractureImage.sprite = CuRes.FixSprite(limbDislocatedSprite, 33.33333f, \"dislocation\");"
+    if old_fr in out:
+        out = out.replace(old_fr, new_fr, 1)
+    if old_dis in out:
+        out = out.replace(old_dis, new_dis, 1)
+
     if out != src:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(out)

@@ -43,10 +43,10 @@ public static class CuFontFix
         }
         try
         {
-            // 场景加载钩子只能覆盖"加载时已在场景里"的文字。第 11 层那种世界里后生成的
-            // 东西（EndLab 里的科学家 Talker、各种 NPC）是 WorldGeneration 运行时 Instantiate
-            // 的，它们的 TMP 字体还指着导出时的坏 unifont —— 结果就是"人说话但一个字不显示"。
-            // 所以再挂一只常驻物体，低频扫一遍，把新冒出来的文字也换成运行时那张动态字体。
+            // sceneLoaded 只能覆盖"加载那一刻已经在场景里"的文字。第 11 层那种世界里后来
+            // Instantiate 出来的 NPC 名字/台词，字体仍指着导出时的坏 unifont（空字形表 +
+            // 备用 1024 图集），补不进去的字 TMP 直接整字丢掉 —— 实机上就是"句子中间有断处"。
+            // 这里挂一只常驻物体，低频扫一遍，把新冒出来的文字也换成运行时这张动态字体。
             GameObject host = new GameObject("[CuFontSweep]");
             UnityEngine.Object.DontDestroyOnLoad(host);
             host.AddComponent<CuFontSweep>();
@@ -192,7 +192,7 @@ public static class CuFontFix
         if (dirty) f.fallbackFontAssetTable = new List<TMP_FontAsset>(list);
     }
 
-    /// <summary>把新冒出来、字体还是坏 unifont 的文字换掉。给 CuFontSweep 定格调用。</summary>
+    /// <summary>把新冒出来、字体还是坏 unifont 的文字换掉。给 CuFontSweep 调用。</summary>
     public static void SweepNew()
     {
         if (!ready || dyn == null) return;
@@ -218,11 +218,7 @@ public static class CuFontFix
     }
 }
 
-
-/// <summary>
-/// 低频扫新文字：把运行时才生成、字体还指着坏 unifont 的 TMP 换成动态字体。
-/// 只在场景里的文字数量变了 / 发现坏字体时才动作，平时就是个空 Update。
-/// </summary>
+/// <summary>低频扫新文字：把运行时才生成、字体还指着坏 unifont 的 TMP 换成动态字体。</summary>
 public class CuFontSweep : MonoBehaviour
 {
     private float t;
@@ -230,7 +226,7 @@ public class CuFontSweep : MonoBehaviour
     private void Update()
     {
         t += Time.unscaledDeltaTime;
-        if (t < 1.0f) return;
+        if (t < 1f) return;
         t = 0f;
         CuFontFix.SweepNew();
     }

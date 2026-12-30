@@ -55,17 +55,28 @@ LINK_XML = """<?xml version="1.0" encoding="utf-8"?>
 
 
 def write_link():
+    """只把 Unity.TextMeshPro 那一行并进现有 link.xml。
+
+    注意：不能整份覆盖。workflow 的注入步已经写好一份 link.xml，里面逐个 preserve 了
+    CuTouch / CuKeys / CiDiag 这些"只靠反射活着"的类；覆盖掉它们，IL2CPP 裁剪会把整类删掉，
+    实机表现就是"改了代码但毫无反应"（触屏层整个消失）。所以这里只做插入。
+    """
     p = P("Assets", "link.xml")
-    old = None
+    line = '  <assembly fullname="Unity.TextMeshPro" preserve="all" />'
+    old = ""
     if os.path.exists(p):
         with open(p, encoding="utf-8", errors="replace") as f:
             old = f.read()
-    if old == LINK_XML:
-        print("link.xml already ok")
+    if "Unity.TextMeshPro" in old:
+        print("link.xml already has TextMeshPro")
         return
+    if "</linker>" in old:
+        old = old.replace("</linker>", line + "\n</linker>", 1)
+    else:
+        old = LINK_XML
     with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(LINK_XML)
-    print("link.xml written (preserve Unity.TextMeshPro)")
+        f.write(old)
+    print("link.xml merged (preserve Unity.TextMeshPro)")
 
 
 if __name__ == "__main__":

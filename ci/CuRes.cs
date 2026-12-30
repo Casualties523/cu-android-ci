@@ -33,6 +33,36 @@ public static class CuRes
         return LoadFromGame(id);
     }
 
+    /// <summary>
+    /// 反导出精灵兜底：AssetRipper 导出的 Sprite 资产偶尔带着坏掉的网格/UV 数据，
+    /// 挂到 Image 上就渲染成一个白方块（原版是有图的，比如骨头/脱臼图标）。
+    /// 这里用同一张贴图现场造一个等效 Sprite —— 尺寸、轴心都沿用资产里的值，
+    /// 贴图没加载出来就原样返回，不制造新的空白。
+    /// </summary>
+    public static Sprite FixSprite(Sprite s, float ppu, string tag)
+    {
+        if (s == null) { Debug.LogWarning("[CuRes] sprite null: " + tag); return s; }
+        Texture2D tex = null;
+        try { tex = s.texture; } catch { }
+        if (tex == null) { Debug.LogWarning("[CuRes] sprite tex null: " + tag + " (" + s.name + ")"); return s; }
+        try
+        {
+            Rect r = s.rect;
+            if (r.width <= 0f || r.height <= 0f) r = new Rect(0f, 0f, tex.width, tex.height);
+            Vector2 piv = new Vector2(s.pivot.x / Mathf.Max(1f, r.width), s.pivot.y / Mathf.Max(1f, r.height));
+            Sprite made = Sprite.Create(tex, r, piv, (ppu > 0f) ? ppu : s.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+            made.name = s.name + "_cu";
+            Debug.Log("[CuRes] sprite rebuilt: " + tag + " " + s.name + " " + r.width + "x" + r.height
+                + " ppu" + ((ppu > 0f) ? ppu : s.pixelsPerUnit) + " tex" + tex.width + "x" + tex.height);
+            return made;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[CuRes] FixSprite " + tag + ": " + e.Message);
+            return s;
+        }
+    }
+
     public static bool Has(string id)
     {
         return !string.IsNullOrEmpty(id) && _mod.ContainsKey(id);
