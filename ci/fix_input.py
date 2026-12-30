@@ -32,7 +32,7 @@ OWN_SCRIPTS = {
     "CuCursor.cs", "CuFilter.cs", "CuFontFix.cs", "CuKeys.cs", "CuMainMenu.cs",
     "CuModAssets.cs", "CuModCrypto.cs", "CuMods.cs", "CuModsPanel.cs", "CuMouse.cs",
     "CuPointer.cs", "CuPreRunPanel.cs", "CuRes.cs", "CuRowClip.cs", "CuScreenPass.cs",
-    "CuScrollClip.cs", "CuSettingsScroll.cs", "CuTouch.cs", "CuUiFit.cs", "CuWindow.cs",
+    "CuScrollClip.cs", "CuSettingsScroll.cs", "CuTalkFont.cs", "CuTouch.cs", "CuUiFit.cs", "CuWindow.cs",
 }
 
 PATTERNS = [

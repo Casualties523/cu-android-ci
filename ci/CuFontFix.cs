@@ -43,20 +43,6 @@ public static class CuFontFix
         }
         try
         {
-            // sceneLoaded 只能覆盖"加载那一刻已经在场景里"的文字。第 11 层那种世界里后来
-            // Instantiate 出来的 NPC 名字/台词，字体仍指着导出时的坏 unifont（空字形表 +
-            // 备用 1024 图集），补不进去的字 TMP 直接整字丢掉 —— 实机上就是"句子中间有断处"。
-            // 这里挂一只常驻物体，低频扫一遍，把新冒出来的文字也换成运行时这张动态字体。
-            GameObject host = new GameObject("[CuFontSweep]");
-            UnityEngine.Object.DontDestroyOnLoad(host);
-            host.AddComponent<CuFontSweep>();
-        }
-        catch (System.Exception e)
-        {
-            Debug.LogError("[CuFont] sweep hook failed: " + e);
-        }
-        try
-        {
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
         catch (System.Exception e)
@@ -190,44 +176,5 @@ public static class CuFontFix
         }
         // 就地改 List 有时不会触发 TMP 的哈希失效，重挂一份确保生效
         if (dirty) f.fallbackFontAssetTable = new List<TMP_FontAsset>(list);
-    }
-
-    /// <summary>把新冒出来、字体还是坏 unifont 的文字换掉。给 CuFontSweep 调用。</summary>
-    public static void SweepNew()
-    {
-        if (!ready || dyn == null) return;
-        int swapped = 0;
-        try
-        {
-            TMP_Text[] texts = Object.FindObjectsOfType<TMP_Text>(true);
-            for (int i = 0; i < texts.Length; i++)
-            {
-                TMP_Text t = texts[i];
-                if (t == null) continue;
-                TMP_FontAsset f = t.font;
-                if (f == null || f == dyn || !IsBad(f)) continue;
-                t.font = dyn;
-                swapped++;
-            }
-        }
-        catch (System.Exception e)
-        {
-            Debug.LogError("[CuFont] sweep failed: " + e);
-        }
-        if (swapped > 0) Debug.Log("[CuFont] sweep swapped=" + swapped);
-    }
-}
-
-/// <summary>低频扫新文字：把运行时才生成、字体还指着坏 unifont 的 TMP 换成动态字体。</summary>
-public class CuFontSweep : MonoBehaviour
-{
-    private float t;
-
-    private void Update()
-    {
-        t += Time.unscaledDeltaTime;
-        if (t < 1f) return;
-        t = 0f;
-        CuFontFix.SweepNew();
     }
 }
