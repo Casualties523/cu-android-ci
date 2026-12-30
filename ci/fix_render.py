@@ -2198,6 +2198,7 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
 
             sampler2D _MainTex;
             sampler2D _RadTex;
+            sampler2D _BrainTex;
             float4 _RadTex_ST;
             float _RadAmount;
             float _EyeDamage, _BrainDamage, _Bloodloss, _DirectionMult;
@@ -2223,20 +2224,43 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
                 float loss  = saturate(_Bloodloss);
                 float eye   = saturate(_EyeDamage);
 
-                // --- 脑伤 / 失血：位移模糊 + 去饱和 + 压暗 ---
+                // --- 脑伤 / 失血：原版是"方格玻璃 + 4 抽样位移模糊 + 去掉 0.2176 基底" ---
+                // 这一步决定整屏的观感：先在 1/4 屏幕像素的格子里算一个棱面因子，
+                // 用它把位移模糊后的像素做去饱和/过饱和，再整体压掉一层灰底。
+                // 以前我只写了"模糊 + 去饱和 + 压暗"，所以全黑时是灰白雾，不是原版那层暗调。
                 float3 c = src;
-                if (brain > 0.002 || loss > 0.002)
+                if (brain > 0.0005 || loss > 0.0005)
                 {
-                    float2 off = float2(0.0028638, 0.0086) * (brain + loss);
-                    float3 b  = src * 0.4;
-                    b += tex2D(_MainTex, uv + float2(off.x, 0.0)).rgb * 0.15;
-                    b += tex2D(_MainTex, uv - float2(off.x, 0.0)).rgb * 0.15;
-                    b += tex2D(_MainTex, uv + float2(0.0, off.y)).rgb * 0.15;
-                    b += tex2D(_MainTex, uv - float2(0.0, off.y)).rgb * 0.15;
-                    float lum = dot(b, float3(0.2126, 0.7152, 0.0722));
-                    b = lerp(float3(lum, lum, lum), b, lerp(1.0, 0.35, brain));
-                    b = lerp(b, b * 0.55, loss);
-                    c = lerp(src, b, saturate(brain * 1.6 + loss * 1.2));
+                    // 1) 屏幕 4 像素一格的棱面因子
+                    float2 spx = _ScreenParams.xy * 0.25;
+                    float2 u2 = uv + 0.5;
+                    float2 tq = frac(u2 * spx + 0.25) - 0.5;
+                    float2 fq = abs(tq) * 4.0 - 1.0;
+                    float2 ddxu = ddx(u2 * spx);
+                    float2 ddyu = ddy(u2 * spx);
+                    float2 gg = sqrt(float2(dot(ddxu, ddxu), dot(ddyu, ddyu)));
+                    float2 scl = 0.35 / max(gg, float2(1e-5, 1e-5));
+                    float fade = sqrt(saturate(1.1 - max(gg.x, gg.y)));
+                    scl = clamp(scl * fq, -1.0, 1.0);
+                    float lattice = fade * scl.x * scl.y;
+                    float kk = (lattice * 0.5 + 0.5) * brain * 2.5 + 1.0;
+
+                    // 2) 十字 4 抽样（权重 0.3/0.3/0.2/0.2）
+                    float2 oo = float2(0.0028638, 0.0086) * (brain + loss);
+                    float3 b = tex2D(_MainTex, uv + float2(oo.x, 0.0)).rgb * 0.3
+                             + tex2D(_MainTex, uv - float2(oo.x, 0.0)).rgb * 0.3;
+                    b      += tex2D(_MainTex, uv + float2(0.0, oo.y)).rgb * 0.2
+                             + tex2D(_MainTex, uv - float2(0.0, oo.y)).rgb * 0.2;
+                    float lb = dot(b, float3(0.2126729, 0.7151522, 0.0721750));
+                    c = lb + (b - lb) * kk;
+                    c -= 0.2176376;
+
+                    // 3) 脑噪声：取两帧滚动噪声，按 brain 放大，并把通道轮换（yzx）
+                    float2 t1 = uv * 0.5 + _Time.y * float2(0.01, 0.007);
+                    float2 t2 = uv * 0.5 - _Time.y * float2(0.0, 0.007);
+                    float nz = (tex2D(_BrainTex, t1).x + tex2D(_BrainTex, t2).x) * 0.5 - 0.025;
+                    nz = nz * brain * 3.0 + 1.0;
+                    c = float3(c.y, c.z, c.x) * nz + 0.2176376;
                 }
 
                 // --- 眼伤遮罩（原版是"横向半屏明暗分界"，不是圆形视野收缩）---
