@@ -834,21 +834,23 @@ SH_SCREEN = r'''Shader "%(NAME)s"
 
                 float3 outc = c;
 
-                // 疼痛：原版是「世界锚定」的血溅图 —— 以玩家（屏幕中心）为原点，
-                // 按 _Pain 放大，越疼这片血色越大、越覆盖四周。
+                // 疼痛：原版是「世界锚定」的血色贴图 —— 把 painimage 以玩家为中心放大取样
+                // （缩放 0.01 + pain*0.008），再叠一层 paingrain 颗粒，越疼这圈红越大越亮。
+                // 之前我把两张图用反了（painimage 乘了 pain²），所以疼起来只有心跳声、没有红。
                 float pain = saturate(_Pain);
-                if (pain > 0.004)
+                if (pain > 0.001)
                 {
-                    float n = tex2D(_SampleTexture2D_f02d86d5227d471aa3b32755fd86122e_Texture_1_Texture2D, uv * 2.0).r - 0.5;
-                    float2 suv = (uv - 0.5) * (0.35 + pain * 2.6) + 0.5 + n * 0.04;
-                    float s1 = tex2D(_SampleTexture2D_7c233926384f459ea956215906aed791_Texture_1_Texture2D, suv).r;
-                    float s2 = tex2D(_SampleTexture2D_fc488d78c9744ac29c325d344d9e3721_Texture_1_Texture2D, uv).r;
-                    float m = s1 * pain * pain + s2 * 0.35;
-                    m = saturate((m - (1.03 - pain * pain)) * 3.3);
+                    float nz = tex2D(_SampleTexture2D_f02d86d5227d471aa3b32755fd86122e_Texture_1_Texture2D, uv * 2.0).r - 0.5;
+                    float2 puv = (uv - 0.5) * 2.0 * float2(9.0, 5.0) * (0.01 + pain * 0.008) + 0.5 + nz * 0.025;
+                    float art   = tex2D(_SampleTexture2D_7c233926384f459ea956215906aed791_Texture_1_Texture2D, puv).r;
+                    float grain = tex2D(_SampleTexture2D_fc488d78c9744ac29c325d344d9e3721_Texture_1_Texture2D, uv).r;
+                    float m = grain * pain * pain + art;
+                    m = saturate((m - (1.05 - pain * pain)) * 3.3333333);
                     m = m * m * (3.0 - 2.0 * m);
                     m *= pain;
-                    outc = lerp(outc, float3(0.3120, 0.0390, 0.0364), saturate(m));
-                    outc *= lerp(1.0, 0.7, saturate(rr * pain));
+                    float3 tint = m * float3(0.2634643, -0.0289933, -0.0264125) + float3(0.31198, 0.0389733, 0.0363926);
+                    outc = lerp(outc, tint, saturate(m));
+                    outc = lerp(outc, max(outc - (grain * 0.05 + 0.04), 0.0), saturate(m));
                 }
 
                 // 低氧：原版是 cos 乘积暗角，_LowOxyAmt 一把整屏往黑里收
@@ -947,6 +949,18 @@ SH_BONUS = r'''Shader "%(NAME)s"
                 return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
             }
 
+            float ciNoise2 (float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                float n00 = ciHash2(i);
+                float n10 = ciHash2(i + float2(1.0, 0.0));
+                float n01 = ciHash2(i + float2(0.0, 1.0));
+                float n11 = ciHash2(i + float2(1.0, 1.0));
+                return lerp(lerp(n00, n10, f.x), lerp(n01, n11, f.x), f.y);
+            }
+
             v2f vert (appdata v)
             {
                 v2f o;
@@ -996,62 +1010,78 @@ SH_BONUS = r'''Shader "%(NAME)s"
                     drop = drop * drop * (3.0 - 2.0 * drop) * 0.77;
                 }
 
-                // 模糊半径：意识模糊/泡水/水珠遮罩三者取最大（原版 clamp(_BlurIntensity*r-0.1)）
+                // 模糊半径：意识模糊 / 泡水 / 水珠 三者取最大（原版 clamp(_BlurIntensity*r-0.1)）
                 float rad = saturate(max(max(_BlurIntensity * rr - 0.1, _WaterAmount), drop));
-                fixed4 c;
+                float3 c;
                 if (rad < 0.004)
                 {
-                    c = tex2D(_MainTex, suv);
+                    c = tex2D(_MainTex, suv).rgb;
                 }
                 else
                 {
-                    float r = rad * 0.015;
-                    float2 ax = float2(r, 0);
-                    float2 ay = float2(0, r);
-                    float2 dg = float2(r, r) * 0.7071;
-
-                    float2 b = suv;
-                    c  = tex2D(_MainTex, b) * 0.20;
-                    c += (tex2D(_MainTex, b + ax * 0.45) + tex2D(_MainTex, b - ax * 0.45)
-                        + tex2D(_MainTex, b + ay * 0.45) + tex2D(_MainTex, b - ay * 0.45)) * 0.09;
-                    c += (tex2D(_MainTex, b + ax) + tex2D(_MainTex, b - ax)
-                        + tex2D(_MainTex, b + ay) + tex2D(_MainTex, b - ay)) * 0.05;
-                    c += (tex2D(_MainTex, b + dg) + tex2D(_MainTex, b - dg)
-                        + tex2D(_MainTex, b + float2(dg.x, -dg.y))
-                        + tex2D(_MainTex, b - float2(dg.x, -dg.y))) * 0.06;
+                    // 原版：16 个偏移各乘 rad 后取样，整体乘 0.0625（16 分之一）平均。
+                    // 上一版是 12 抽样、半径 0.015 的自创近似，滴内折射既小又糊不出来。
+                    float r = rad;
+                    c  = tex2D(_MainTex, suv + float2( 0.01500,  0.00000) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2( 0.02121,  0.02121) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2( 0.00000,  0.01500) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2( 0.01061,  0.01061) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2(-0.02121,  0.02121) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2(-0.01500,  0.00000) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2(-0.02121, -0.02121) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2( 0.00000, -0.01500) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2( 0.02121, -0.02121) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2( 0.00750,  0.00000) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2( 0.00000,  0.00750) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2(-0.01061,  0.01061) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2(-0.01061, -0.01061) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2(-0.00750,  0.00750) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2( 0.00000, -0.00750) * r).rgb;
+                    c += tex2D(_MainTex, suv + float2( 0.01061, -0.01061) * r).rgb;
+                    c *= 0.0625;
                 }
 
-                // 眩晕（_Insanity）：原版沿屏幕中心旋转方向做一对反向取样再平均，
-                // 并且只压屏幕四周（(半径-0.4)*1.35），中间保持清楚。
+                // 眩晕（_Insanity）：绕屏幕中心正反取样取平均，只压四周 (rr-0.4)*1.35
                 if (_Insanity > 0.002)
                 {
                     float t = _Time.y * 4.0;
                     float2 dir = float2(sin(t), cos(t + 3.14159265));
                     float2 off = dir * _Insanity * 0.015;
                     float3 ip = (tex2D(_MainTex, suv + off).rgb + tex2D(_MainTex, suv - off).rgb) * 0.5;
-                    c.rgb = lerp(c.rgb, ip, saturate((rr - 0.4) * 1.35));
+                    c = lerp(c, ip, saturate((rr - 0.4) * 1.35));
                 }
 
-                // 生病：偏绿发灰
-                if (_SicknessAmount > 0.001)
-                {
-                    float s = saturate(_SicknessAmount * 2.0);
-                    c.rgb = lerp(c.rgb, c.rgb * float3(0.86, 1.02, 0.82), s * 0.7);
-                }
-                // 饥饿/低血糖：四周压暗
+                // 饥饿（_HungerIntensity）：原版是一圈随时间从中心向外扫的暗红染色
+                //   h = saturate((半径 - t*0.2) * 饥饿)；染色 = h*(h*A + B)
+                // 以前写成"四周压暗"，根本不是这一层。
                 if (_HungerIntensity > 0.001)
                 {
-                    float2 v = uv - 0.5;
-                    float vig = saturate(dot(v, v) * 3.2);
-                    c.rgb *= 1.0 - saturate(_HungerIntensity) * 0.55 * vig;
+                    float h = saturate((rr - _Time.y * 0.2) * saturate(_HungerIntensity));
+                    float3 stain = h * float3(-0.1084295, 0.0011849, -0.0183652) + float3(0.2140411, 0.0250862, 0.0344136);
+                    stain *= h;
+                    c = lerp(c, stain, h);
                 }
-                // 滴内染色：原版是乘法混 `_DropletColor`（水=微青、石油=压黑、荧光藻=绿），
-                // 混合强度就是遮罩本身（最大 0.77）。
+
+                // 滴内染色：乘法混 _DropletColor（水=微青、石油压黑、荧光藻偏绿）
                 if (drop > 0.001)
                 {
-                    c.rgb = lerp(c.rgb, c.rgb * dropTint, drop);
+                    c = lerp(c, c * dropTint, drop);
                 }
-                return c;
+
+                // 生病（_SicknessAmount）：原版最后的"幻景色散"——一团随时间漂的噪声场
+                // 算出长度 len，再给三个通道不同的位移 (0.0430/0.0197/0.0696)，
+                // 整体乘 (len-0.5)*sickness*5。以前写成"偏绿发灰"，也不是这一层。
+                if (_SicknessAmount > 0.001)
+                {
+                    float2 sd = drad * _SicknessAmount;
+                    float2 qb = uv + _Time.y * 0.03;
+                    float bub = 0.5 * ciNoise2(qb * 8.65) + 0.25 * ciNoise2(qb * 34.6) + 0.125 * ciNoise2(qb * 17.3);
+                    float2 q = sd + 0.8 * (bub - 0.5);
+                    float ln = length(q);
+                    float3 fringe = abs(ln * float3(0.0429802, 0.0196905, 0.0695575) - c) - c;
+                    c += ((ln - 0.5) * _SicknessAmount * 5.0) * fringe;
+                }
+                return fixed4(saturate(c), 1.0);
             }
             ENDCG
         }
