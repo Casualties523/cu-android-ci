@@ -906,6 +906,7 @@ SH_BONUS = r'''Shader "%(NAME)s"
         _DropletAmount ("Droplet Amount", Float) = 0
         _DropletNoise ("Droplet Noise", Float) = 0
         _DropletColor ("Droplet Color", Color) = (1,1,1,0)
+        _SampleTexture2D_9ff60a9ed66a4839992ec5a55556a386_Texture_1_Texture2D ("Droplet Distort", 2D) = "gray" {}
         _HungerIntensity ("Hunger", Float) = 0
         _SicknessAmount ("Sickness", Float) = 0
         _Insanity ("Insanity", Float) = 0
@@ -928,6 +929,7 @@ SH_BONUS = r'''Shader "%(NAME)s"
 
             sampler2D _MainTex;
             sampler2D _GraphTex;
+            sampler2D _SampleTexture2D_9ff60a9ed66a4839992ec5a55556a386_Texture_1_Texture2D;
             float4 _CuScreenSize;   // xy=像素宽高, zw=1/宽高（CuScreenPass 每帧推）
 
             float _BlurIntensity;
@@ -965,26 +967,30 @@ SH_BONUS = r'''Shader "%(NAME)s"
                 float2 suv = uv;
                 float2 drad = uv * 2.0 - 1.0;
                 float rr = length(drad);
-            float drop = 0.0;
+                float drop = 0.0;
                 float3 dropTint = _DropletColor.rgb;
                 if (_DropletAmount > 0.002)
                 {
-                    float2 asp = float2(1.0, _ScreenParams.y / max(_ScreenParams.x, 1.0));
-                    float2 dn = (uv + _DropletNoise) * asp * 10.0;
-                    float2 cell = floor(dn);
-                    float2 f = frac(dn);
+                    // 原版第一步：拿 dropletdistort 噪声图把 uv 拉歪一成，再乘宽高比、加随机偏移、
+                    // 切 10x10 格做 voronoi。上一版漏了这张扰动图，水珠就成了一排排规整的圆点/方块。
+                    float dtex = tex2D(_SampleTexture2D_9ff60a9ed66a4839992ec5a55556a386_Texture_1_Texture2D, uv).x;
+                    float2 p = (uv + dtex * 0.1) * float2(1.0, _ScreenParams.y / max(_ScreenParams.x, 1.0)) + _DropletNoise;
+                    p *= 10.0;
+                    float2 cell = floor(p);
+                    float2 f = frac(p);
                     float bestd = 9.0;
                     for (int oy = -1; oy <= 1; oy++)
                     {
                         for (int ox = -1; ox <= 1; ox++)
                         {
-                            float2 cc = float2(ox, oy);
-                            float2 h = float2(ciHash2(cell + cc), ciHash2(cell + cc + float2(17.0, 31.0)));
-                            bestd = min(bestd, length(f - (cc + h)));
+                            float2 off = float2(ox, oy);
+                            // 原版归一点的方式：两组哈希经 sin/cos 映到格内，再与格心做向量
+                            float2 hh = float2(ciHash2(cell + off), ciHash2(cell + off + float2(37.0, 71.0)));
+                            float2 pt = 0.5 + 0.5 * float2(cos(hh.x * 6.2831853), sin(hh.y * 6.2831853));
+                            bestd = min(bestd, length(f - (off + pt)));
                         }
                     }
-                    // 原版：mask = 1 - bestd，门槛 = 1 - _DropletAmount*0.30，
-                    //      再 (x - 门槛) * 6.667 夹 0..1、smoothstep、*0.77
+                    // mask = 1 - bestd，门槛 1 - _DropletAmount*0.30，再 (x-门槛)*6.667 → smoothstep → *0.77
                     float thr = 1.0 - saturate(_DropletAmount) * 0.30;
                     drop = saturate((1.0 - bestd - thr) * 6.66666651);
                     drop = drop * drop * (3.0 - 2.0 * drop) * 0.77;
@@ -2203,28 +2209,27 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
                     c = lerp(src, b, saturate(brain * 1.6 + loss * 1.2));
                 }
 
-                // --- 眼伤遮罩 ---
-                // PlayerCamera 的取值：单眼瞎 = 1，双眼瞎/蒙眼 = 2（再叠加 stroke*0.7/100）。
-                // 原版 1 档是"圆形视野 + 四周压暗"，2 档才是全黑，所以这里按原始值分档。
+                // --- 眼伤遮罩（原版是"横向半屏明暗分界"，不是圆形视野收缩）---
+                // DamageScreen.glsl 里 eye<=1 档的遮罩值：
+                //     m = ((dx + 8*dir) * dir) * 0.1 + |dy| * 0.05
+                // 即以人物为中心、朝伤眼那一侧迅速压黑，另一侧保持照亮；|dy| 让上下越远越亮。
+                // 所以单眼失明的观感是"只有半个屏幕能看见，另一边全黑"。
+                // eye>=2（双眼瞎/蒙眼）才切到径向版本 1 - 距离*0.067，只留人物周围一点余光。
                 if (eye > 0.002)
                 {
-                    float blind = saturate(_EyeDamage - 1.0);   // 0=还有一只眼，1=彻底瞎
-                    float2 d = uv - 0.5;
-                    float r = length(d) * 2.0;                  // 0 中心 → 1 屏幕边
-                    // 视野随眼伤收缩：满一档时边缘掉到约 0.35
-                    float vis = saturate(1.0 - r * (0.55 + 0.45 * eye));
-                    // 朝受伤那一侧（左右）压得更黑
-                    float side = saturate(0.5 + d.x * _DirectionMult * 2.0);
-                    vis *= lerp(1.0, 1.0 - 0.45 * side, eye);
+                    float dir = (_DirectionMult >= 0.0) ? 1.0 : -1.0;
+                    float dx = (uv.x - 0.5) * 2.0 * 9.0;   // 屏幕半宽按 9 个世界单位算
+                    float dy = (uv.y - 0.5) * 2.0 * 5.0;   // 半高按 5
+                    float lateral = ((dx + 8.0 * dir) * dir) * 0.1 + abs(dy) * 0.05;
+                    float mask = 1.0 + saturate(_EyeDamage) * (lateral - 1.0);
+                    float radial = 1.0 - length(float2(dx, dy)) * 0.067;
+                    mask = lerp(mask, radial, saturate(_EyeDamage - 1.0));
+                    mask = saturate(mask);
+                    float sm = saturate((mask - 0.5) * 2.04081631);
+                    sm = sm * sm * (3.0 - 2.0 * sm);
                     float lum2 = dot(c, float3(0.2126, 0.7152, 0.0722));
-                    c = lerp(float3(lum2, lum2, lum2) * 0.85, c, vis);
-                    c *= vis;
-                    // 彻底瞎：整屏只留中心一点余光
-                    if (blind > 0.002)
-                    {
-                        float hole = 1.0 - smoothstep(0.0, 0.28, r * (1.0 - blind * 0.7));
-                        c *= lerp(1.0, hole * 0.10, blind);
-                    }
+                    c = sm * c + lum2;
+                    c *= mask;
                 }
 
                 // --- 辐射白点 ---
