@@ -155,10 +155,30 @@ def main():
                   % (g['uni'], w, h, cx, cy))
             sys.exit(2)
         canvas[cy:cy + h, cx:cx + w] = g['sdf']
-        g['rx'], g['ry'], g['rw'], g['rh'] = cx, cy, w, h
+        # canvas 是"第 0 行 = 图集顶部"（PIL/numpy 习惯），但 TMP 的 m_GlyphRect.m_Y
+        # 是从图集底部往上量的（采样 uv = y / atlasHeight，Unity 纹理 v 轴朝上）。
+        # 这里必须换成 bottom-up，否则整张图集的字全部按垂直镜像的错坐标取图，
+        # 屏幕上就是"每个字都糊成一团别的字"（r153 事故）。
+        g['rx'], g['ry'], g['rw'], g['rh'] = cx, ATLAS_H - cy - h, w, h
         cx += w
         row_h = max(row_h, h)
         placed += 1
+
+    # ---- 自检：按 TMP 读法（bottom-up）回读每个字形，必须与烘焙时那块 SDF 完全一致 ----
+    # 这条检查就是给 r153 那种"整张图集垂直镜像、屏幕上每个字都糊成别的字"的事故上锁：
+    # 一旦坐标换算写反，这里立刻报错退出，不会再出一个坏包。
+    checked = 0
+    for g in glyphs:
+        if g['sdf'] is None or checked >= 300:
+            continue
+        y0 = ATLAS_H - g['ry'] - g['rh']
+        back = canvas[y0:y0 + g['rh'], g['rx']:g['rx'] + g['rw']]
+        if back.shape != g['sdf'].shape or not np.array_equal(back, g['sdf']):
+            print("[FATAL] glyph rect round-trip failed U+%04X (x=%d y=%d %dx%d)"
+                  % (g['uni'], g['rx'], g['ry'], g['rw'], g['rh']))
+            sys.exit(3)
+        checked += 1
+    print("[bake] rect round-trip OK on %d glyphs (TMP bottom-up)" % checked, flush=True)
 
     used = float(sum(g['rw'] * g['rh'] for g in glyphs if g['sdf'] is not None))
     print("[bake] packed %d into %dx%d, fill=%.1f%%, cursor=(%d,%d)"
@@ -223,8 +243,10 @@ def main():
             ur.append(f"    m_Width: {g['rw']}")
             ur.append(f"    m_Height: {g['rh']}")
     fr = ["  m_FreeGlyphRects:"]
+    # 剩余空白在图集"下半部"（canvas 顶行起算的 cy+row_h 到 ATLAS_H），
+    # 换到 bottom-up 后就是从 y=0 起、高 ATLAS_H-cy-row_h。
     if cy + row_h < ATLAS_H:
-        fr += ["  - m_X: 0", f"    m_Y: {cy + row_h}",
+        fr += ["  - m_X: 0", "    m_Y: 0",
                f"    m_Width: {ATLAS_W}", f"    m_Height: {ATLAS_H - cy - row_h}"]
 
     out = head + "\n".join(gl) + "\n" + "\n".join(cl) + "\n" + \
