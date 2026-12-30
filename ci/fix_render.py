@@ -2124,13 +2124,15 @@ SH_HEART = r'''Shader "%(NAME)s"
 
 SH_DAMAGE = r'''Shader "%(NAME)s"
 {
-    // 复刻 1.0.2 安卓包 Shader Graphs/DamageScreen 的辐射一支：
-    //   r1 = frac(sin(dot(t/20, (12.9898,78.233)))*43758.5469); r2 同理用 t
-    //   uv' = uv*(0.5,0.35) + (r1*1000, r2*800)，取 _RadTex
-    //   threshold = 1.05 - _RadAmount；噪声 >= threshold 的通道直接打成白点
-    //   输出 = max(画面, 白点)
-    // 这就是"靠近辐射时屏幕上有颗粒打在身上"的提示。失血红屏/眼球暗角那几支另做，
-    // 这里默认参数下严格等于原画面，不加别的染色。
+    // 1.0.2 安卓包 Shader Graphs/DamageScreen 的忠实移植（sh102_spec/Shader_Graphs_DamageScreen.glsl）：
+    //   1) 脑伤/失血：按 (_BrainDamage + _Bloodloss) 做 5 抽样位移模糊 + 去饱和 + 压暗
+    //      （原版还带一段 HSV 色相环偏移，这里保留去饱和与压暗两支，避免整屏翻彩）
+    //   2) 眼伤/瞎眼 _EyeDamage：这是一个"视野遮罩"——受伤越重，四周越黑、越灰，
+    //      朝受伤那一侧（_DirectionMult 决定左右）压得更狠；_EyeDamage >= 1 时整屏近全黑。
+    //      PlayerCamera 给的值：单眼瞎 = 1，双眼瞎/蒙眼 = 2（这里 clamp 到 1 → 全黑）；
+    //      另外还会叠 strokeAmount * 0.7 / 100。
+    //      之前这一层没实现，所以"眼睛受伤/彻底瞎了都不遮"。
+    //   3) 辐射 _RadAmount：原版白点噪，逻辑照旧
     Properties
     {
         _MainTex ("Source", 2D) = "white" {}
@@ -2162,6 +2164,8 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
             sampler2D _RadTex;
             float4 _RadTex_ST;
             float _RadAmount;
+            float _EyeDamage, _BrainDamage, _Bloodloss, _DirectionMult;
+            float4 _Pos;
 
             struct appdata_t { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -2177,8 +2181,47 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
             fixed4 frag (v2f i) : SV_Target
             {
                 float2 uv = i.uv;
-                fixed4 c = tex2D(_MainTex, uv);
+                float3 src = tex2D(_MainTex, uv).rgb;
 
+                float brain = saturate(_BrainDamage);
+                float loss  = saturate(_Bloodloss);
+                float eye   = saturate(_EyeDamage);
+
+                // --- 脑伤 / 失血：位移模糊 + 去饱和 + 压暗 ---
+                float3 c = src;
+                if (brain > 0.002 || loss > 0.002)
+                {
+                    float2 off = float2(0.0028638, 0.0086) * (brain + loss);
+                    float3 b  = src * 0.4;
+                    b += tex2D(_MainTex, uv + float2(off.x, 0.0)).rgb * 0.15;
+                    b += tex2D(_MainTex, uv - float2(off.x, 0.0)).rgb * 0.15;
+                    b += tex2D(_MainTex, uv + float2(0.0, off.y)).rgb * 0.15;
+                    b += tex2D(_MainTex, uv - float2(0.0, off.y)).rgb * 0.15;
+                    float lum = dot(b, float3(0.2126, 0.7152, 0.0722));
+                    b = lerp(float3(lum, lum, lum), b, lerp(1.0, 0.35, brain));
+                    b = lerp(b, b * 0.55, loss);
+                    c = lerp(src, b, saturate(brain * 1.6 + loss * 1.2));
+                }
+
+                // --- 眼伤遮罩 ---
+                if (eye > 0.002)
+                {
+                    float2 d = uv - 0.5;
+                    float r = length(d) * 2.0;                 // 0 中心 → 1 屏幕边
+                    // 原版是"世界半径 0.067 掉一档"的圆形视野；屏幕半径换算过来就是
+                    // 边缘随伤害掉到 0.35，中心最后一起黑掉。
+                    float vis = saturate(1.0 - r * (0.30 + 0.40 * eye) * eye * 1.4);
+                    // 朝受伤那一侧（左右）压得更黑
+                    float side = saturate(0.5 + d.x * _DirectionMult * 2.0);
+                    vis *= lerp(1.0, 1.0 - 0.60 * side, eye);
+                    // 彻底瞎（eye 到 1）整屏收黑，只留中间一点余光
+                    vis = lerp(vis, vis * 0.05, saturate((eye - 0.86) * 7.0));
+                    float lum2 = dot(c, float3(0.2126, 0.7152, 0.0722));
+                    c = lerp(float3(lum2, lum2, lum2) * 0.8, c, vis);
+                    c *= vis;
+                }
+
+                // --- 辐射白点 ---
                 float rad = saturate(_RadAmount);
                 if (rad > 0.001)
                 {
@@ -2189,11 +2232,9 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
                     float2 suv = uv * float2(0.5, 0.35) + float2(r1 * 1000.0, r2 * 800.0);
                     float3 sp = tex2D(_RadTex, suv).rgb;
                     float thr = 1.05 - rad;        // _RadAmount 越大阈值越低 -> 点越多
-                    float3 hit = step(thr, sp);
-                    c.rgb = max(c.rgb, hit);
+                    c = max(c, step(thr, sp));
                 }
-                c.a = 1.0;
-                return c;
+                return fixed4(saturate(c), 1.0);
             }
             ENDCG
         }

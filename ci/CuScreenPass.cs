@@ -55,7 +55,10 @@ public class CuScreenPass : ScriptableRendererFeature
     {
         "_BlurIntensity", "_DropletAmount", "_HungerIntensity", "_SicknessAmount",
         "_Insanity", "_Intensity", "_Distort", "_Pain", "_BloodAmount",
-        "_FrostAmount", "_OverheatAmount", "_Sickness", "_WaterAmount"
+        "_FrostAmount", "_OverheatAmount", "_Sickness", "_WaterAmount",
+        // 伤害层（DmgMat）：之前这几个都不在门控名单里，DamagePass 永远是"不活动"，
+        // 所以眼伤/瞎眼遮罩、脑伤、失血压暗一次都没执行过。
+        "_EyeDamage", "_BrainDamage", "_Bloodloss", "_RadAmount"
     };
 
     static bool MaterialActive(Material m)
