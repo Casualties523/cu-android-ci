@@ -49,6 +49,34 @@ for path in sorted(glob.glob(os.path.join(root, "*.cs"))):
     )
     if old_crouch in out:
         out = out.replace(old_crouch, new_crouch, 1)
+    # 4) 屏幕水珠颜色：原来读场景里另存的一份 liquidColors 数组，和液体表可能对不上，
+    #    结果水/荧光藻/石油/岩浆沾上来都是同一副灰白样子。改成按液体 id 去
+    #    Liquids.Registry 里取每种液体自己的 color，天然带正确色相。
+    old_lq = (
+        "\tpublic Color LiquidColor(Vector2Int pos)\n"
+        "\t{\n"
+        "\t\treturn liquidColors[GetLiquid(pos.x, pos.y)];\n"
+        "\t}"
+    )
+    new_lq = (
+        "\tpublic Color LiquidColor(Vector2Int pos)\n"
+        "\t{\n"
+        "\t\t// CiFix: 水珠颜色按液体类型取（水=偏蓝白、荧光藻=绿、石油=近黑、岩浆/红泥=暗红）\n"
+        "\t\tstring ciName;\n"
+        "\t\tLiquidType ciType;\n"
+        "\t\tif (WorldFluidToLiquidID.TryGetValue(GetLiquid(pos.x, pos.y), out ciName)\n"
+        "\t\t\t&& !string.IsNullOrEmpty(ciName) && Liquids.Registry.TryGetValue(ciName, out ciType))\n"
+        "\t\t{\n"
+        "\t\t\tColor ciCol = ciType.color;\n"
+        "\t\t\tciCol.a = 1f;\n"
+        "\t\t\treturn ciCol;\n"
+        "\t\t}\n"
+        "\t\treturn Color.white;\n"
+        "\t}"
+    )
+    if old_lq in out:
+        out = out.replace(old_lq, new_lq, 1)
+
     if out != src:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(out)

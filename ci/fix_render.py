@@ -844,11 +844,15 @@ SH_BONUS = r'''Shader "%(NAME)s"
                 // 水滴本体：滴内染液体颜色 + 左上缘一道高光，强度跟 _DropletAmount 一起淡掉
                 if (drop > 0.001)
                 {
-                    // 原版只是把液体颜色"乘"上去（水=白色等于不变），水珠靠模糊+折射存在，
-                    // 不会把画面提亮成灰白。
+                    // 液体颜色决定水珠颜色：水=几乎不变（只是模糊+折射）、荧光藻=绿、
+                    // 石油=黑、岩浆/红泥=暗红。先把颜色按最亮通道归一保住色相（不然
+                    // 荧光藻那种暗绿乘上去只剩一团黑），再按液体本身亮度决定压多黑。
                     float3 tint = (dropTint.r > 0.02 || dropTint.g > 0.02 || dropTint.b > 0.02)
                         ? dropTint : float3(1.0, 1.0, 1.0);
-                    c.rgb = lerp(c.rgb, c.rgb * tint, drop * 0.5);
+                    float3 hue = tint / max(0.001, max(tint.r, max(tint.g, tint.b)));
+                    float tlum = dot(tint, float3(0.299, 0.587, 0.114));
+                    float dark = lerp(0.28, 1.0, saturate(tlum * 1.5));   // 石油这类暗色液体直接压黑
+                    c.rgb = lerp(c.rgb, c.rgb * hue * dark, drop * 0.85);
                 }
                 return c;
             }
