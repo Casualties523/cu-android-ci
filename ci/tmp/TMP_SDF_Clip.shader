@@ -1,13 +1,16 @@
-// CuTMP v2 —— 普通抗锯齿 alpha 字形用的 TMP shader
+// CuTMP v3 —— 距离场(0.5=边缘)与普通 alpha 图集通用的一版
 //
-// 为什么不用 SDF：本游戏 unifont / NotoAscii 的图集都是普通 glyph alpha
-// （FontAsset.m_AtlasRenderMode = 4134，非 SDF）。用 SDF 距离场公式
-// (alpha-0.5)*GradientScale*2 去算，会把普通字形的抗锯齿边放大成实心块
-// —— 这就是 r45 之后中文变白块 / 白条的直接原因。
+// 历史：v2 直接把图集 alpha 当覆盖率用（因为当时反导出的 unifont 图集是近空白，
+// 只能靠运行时现烤，字形是普通 alpha）。r153 起我们改成自己烘焙真 SDF 图集：
+// 边缘值 0.5、向内外各铺 9 像素渐变。v2 那种"直接当覆盖率"的取法会把这道
+// 18 像素宽的渐变原样画出来 —— 屏幕上的表现就是**每个字外面一圈糊、笔画发虚**，
+// 也就是 r154/r155 用户说的"不清晰 / 还是模糊"。反过来把 mipmap 关掉，就会变成
+// 边采到渐变里的随机值、笔画断成点阵。两个症状同一个根：没做距离场阈值化。
 //
-// 这里的做法回到 AssetRipper dummy 的采样语义：直接拿图集 alpha，
-// 只补上 dummy 缺的三样——顶点色调制、_ClipRect 裁剪、stencil 遮罩。
-// 不依赖 UnityUI.cginc，裁剪自己算，避免 include 链缺文件。
+// v3 的做法：按屏幕空间导数做阈值化（derivative-based AA），对两种图集都成立——
+//   * 真 SDF（边缘 0.5、渐变宽）：得到干净的 1 像素抗锯齿边，与缩放无关；
+//   * 普通 alpha 图集（内部 1、边缘 1 像素渐变）：ddx≈1，公式退化成原样取 alpha。
+// 顶点色调制、_ClipRect 裁剪、stencil 遮罩不变，仍不依赖 UnityUI.cginc。
 Shader "TextMeshPro/Distance Field"
 {
     Properties
@@ -81,12 +84,12 @@ Shader "TextMeshPro/Distance Field"
 
         Pass
         {
-            Name "CuTMP_Alpha"
+            Name "CuTMP_Alpha3"
 
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 2.0
+            #pragma target 3.0   // ddx/ddy：距离场阈值化要用屏幕导数
             #include "UnityCG.cginc"
 
             sampler2D _MainTex;
@@ -128,11 +131,16 @@ Shader "TextMeshPro/Distance Field"
 
             fixed4 frag(v2f i) : SV_Target
             {
-                // 字形 alpha 直接取图集通道，不做距离场换算
-                fixed glyphA = tex2D(_MainTex, i.texcoord).a;
+                // 图集 0.5 = 字形边缘。用屏幕空间导数把距离场换算成"这一像素的覆盖率"，
+                // 得到恒定的 1px 抗锯齿边，不随字号/远近变化变糊或断笔画。
+                float d = tex2D(_MainTex, i.texcoord).a;
+                float gx = ddx(d);
+                float gy = ddy(d);
+                float grad = max(sqrt(gx * gx + gy * gy), 1.0e-4);
+                float alphaMask = saturate((d - 0.5) / grad + 0.5);
 
                 fixed4 col = i.color;
-                col.a *= glyphA;
+                col.a *= alphaMask;
 
                 // RectMask2D / Mask 裁剪（_ClipRect 为 (minX,minY,maxX,maxY)）
                 float2 pos = i.mask.xy;
