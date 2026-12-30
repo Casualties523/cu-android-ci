@@ -358,6 +358,13 @@ def verify():
                  bm.group(1) if bm else "?", "OK" if ok else "BAD"))
         if not ok:
             raise SystemExit("FATAL: 字体图集必须是不带 mip 的位图（mipmap=0/filter=1/mipBias=0）")
+        # 图集是 4096x12288（112px 字模），maxTextureSize 若小于这个高度，Unity 会把它
+        # 降采样成 8192 —— 字模白丢 1.5 倍密度，上机就是"糊且细"。必须拦住。
+        ms = re.findall(r"maxTextureSize:\s*(\d+)", mt)
+        big_ok = bool(ms) and min(int(x) for x in ms) >= 12288
+        print("verify atlasMeta maxTextureSize=%s  %s" % (ms, "OK" if big_ok else "BAD"))
+        if not big_ok:
+            raise SystemExit("FATAL: maxTextureSize 小于 12288，12288 高的图集会被降采样")
     # 抽查 fallback 是否只剩这一项
     for f in EN_FONTS:
         q = os.path.join(mb, f + ".asset")

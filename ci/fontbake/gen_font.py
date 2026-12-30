@@ -27,10 +27,14 @@ from fontTools.ttLib import TTFont
 from fontTools.pens.boundsPen import BoundsPen
 from scipy.ndimage import distance_transform_edt
 
-POINT_SIZE = 90      # 与 6.6.0 一致，改它会让全游戏 UI 字号变化
+POINT_SIZE = 90      # 资产里声明的 m_PointSize（决定 TMP 的 fontScale，别改）
 PADDING    = 9       # 与 6.6.0 一致
+# 原版字形的实际像素密度是"声明 90pt、实烘 112.5px"，也就是 1.25 倍。
+# 证据：同一张设置页截图，旧包标签字高 25~26px，我们 r156 只有 20~21px，比值 1.25。
+# 只改声明值会让字变大但更糊，所以直接把字模按 112.5px 烘，metrics 与图集同步放大。
+GLYPH_SCALE = 1.25
 ATLAS_W    = 4096    # 单张图集宽
-ATLAS_H    = 8192    # 单张图集高（2534 字形约需 25.9 Mpx，33.5 Mpx 够用）
+ATLAS_H    = 12288   # 单张图集高（2442 字形 × 130px 格 ≈ 41 Mpx，50.3 Mpx 够用）
 SPREAD     = float(PADDING)
 
 FIXED_ASCII = [chr(c) for c in range(0x20, 0x7F)]
@@ -83,11 +87,12 @@ def main():
 
     tt = TTFont(otf)
     upm = tt['head'].unitsPerEm            # 64
-    S = POINT_SIZE / upm                   # 1.40625
+    PX = int(round(POINT_SIZE * GLYPH_SCALE))   # 112
+    S = PX / upm                           # 1.7578≈112/64
     cmap = tt.getBestCmap()
     gs = tt.getGlyphSet()
     hmtx = tt['hmtx']
-    font_pil = ImageFont.truetype(otf, POINT_SIZE)
+    font_pil = ImageFont.truetype(otf, PX)
 
     chars = collect_chars(lang)
     print("[bake] target chars %d (upm=%d scale=%s)" % (len(chars), upm, S), flush=True)
