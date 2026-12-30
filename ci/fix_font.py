@@ -167,13 +167,18 @@ def do_font():
         print("font source guid repaired (payload had stale dangling guid)")
     if OTF_GUID not in s:
         raise SystemExit("FATAL: unifont.asset has no valid m_SourceFontFile -> %s" % OTF_GUID)
-    # v8：Dynamic + 空字形表 + 1024 图集，完全交给运行时从 OTF 现烤。
-    # 依据：XiaoQ 1.0.2 的 unifont 就是 7 张 1024 全空图集 + 空字形表，实机中文正常。
-    # 我们历轮乱字的根因是 AssetRipper 把原版多张 1024 图集 dump 成一张 4096x8192，
-    # 而字形表 UV 仍按原图集算 —— 坐标错位，调参数永远调不好。清表即绕开。
-    s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>1", s)
-    s = re.sub(r"(m_AtlasWidth:\s*)\d+", r"\g<1>1024", s)
-    s = re.sub(r"(m_AtlasHeight:\s*)\d+", r"\g<1>1024", s)
+    # v9：payload 现在是 gen_font.py 真烘焙出来的单图集资产（2442 个字形 + 真 m_GlyphRect）。
+    # 旧 v8 走"空字形表 + 1024 图集 + 运行时现烤"，实机代价是：1024 图集装不下几号 90px 的字，
+    # 立刻溢到第二张图集，而 TMP 一个文本框只挂一张 _MainTex，混图集的字全部按错坐标取图
+    # —— 这就是"员工（300）"括号糊成一团、句子中间空洞、字挤在一起的总根。
+    # 所以：带真字形表的资产一律 Static(0) 且保持自带图集尺寸，只修 guid 不碰其它字段。
+    baked = "  - m_Index:" in s
+    if baked:
+        s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>0", s)
+    else:
+        s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>1", s)
+        s = re.sub(r"(m_AtlasWidth:\s*)\d+", r"\g<1>1024", s)
+        s = re.sub(r"(m_AtlasHeight:\s*)\d+", r"\g<1>1024", s)
     left = re.findall(r"__[A-Z_]+__", s)
     dst = os.path.join(mb, FONT_FILE)
     with open(dst, "w", encoding="utf-8", newline="\n") as f:
@@ -321,17 +326,18 @@ def verify():
     print("verify glyphs=%d unique=%d atlasRefs=%s expect=%s %s"
           % (gs, len(set(uni)), refs, [ATLAS_GUID],
              "OK" if refs == [ATLAS_GUID] else "BAD"))
-    # v8 关键三项：源字体引用 / Static(0) / 图集引用。任何一项错了，上机必然回到乱字或空字。
+    # v9 关键三项：源字体引用 / 字形表非空 + Static(0) / 图集引用。错一项上机就是空字或乱字。
     who = os.path.join(mb, "unifont.asset")
     t = open(who, encoding="utf-8-sig", errors="replace").read()
     src_ok = OTF_GUID in t and BAD_SRC_GUID not in t
     pm = re.search(r"m_AtlasPopulationMode:\s*(\d+)", t)
     im = re.search(r"m_IsMultiAtlasTexturesEnabled:\s*(\d+)", t)
-    print("verify sourceOTF=%s popMode=%s isMulti=%s  %s"
-          % (src_ok, pm.group(1) if pm else "?", im.group(1) if im else "?",
-             "OK" if src_ok and pm and pm.group(1) == "1" and im and im.group(1) == "1" else "BAD"))
-    if not (src_ok and pm and pm.group(1) == "1"):
-        raise SystemExit("FATAL: unifont 不是 Dynamic，静态空表会一个字形都画不出来")
+    gcount = t.count("  - m_Index:")
+    print("verify sourceOTF=%s glyphs=%d popMode=%s isMulti=%s  %s"
+          % (src_ok, gcount, pm.group(1) if pm else "?", im.group(1) if im else "?",
+             "OK" if src_ok and gcount > 1000 and pm and pm.group(1) == "0" else "BAD"))
+    if not (src_ok and gcount > 1000 and pm and pm.group(1) == "0"):
+        raise SystemExit("FATAL: unifont 不是带真字形表的 Static 资产（空表/动态都会退回乱字）")
     meta = P("Assets", "Texture2D", ATLAS_NAME + ".meta")
     if os.path.exists(meta):
         mt = open(meta, encoding="utf-8", errors="replace").read()
