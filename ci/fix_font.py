@@ -346,6 +346,15 @@ def verify():
         print("verify atlasMeta topFormat=%s platformFormat=%s compression=%s  %s"
               % (tf.group(1) if tf else "?", ptc.group(1) if ptc else "?", ptc.group(2) if ptc else "?",
                  "OK" if ptc and ptc.group(1) == "1" and ptc.group(2) == "0" else "BAD"))
+        # v10：世界空间台词是"102px 字形缩到屏上 ~30px"，没有 mip 就是 L0 双线性硬采，
+        # 笔画断成点阵、字看起来糊/空心（r154 实机）。必须开 mip + 三线性。
+        mi = re.search(r"\n    enableMipMap:\s*(\d+)", mt)
+        fm = re.search(r"\n    filterMode:\s*(\d+)", mt)
+        mip_ok = bool(mi and mi.group(1) == "1" and fm and fm.group(1) == "2")
+        print("verify atlasMeta mipmap=%s filter=%s  %s"
+              % (mi.group(1) if mi else "?", fm.group(1) if fm else "?", "OK" if mip_ok else "BAD"))
+        if not mip_ok:
+            raise SystemExit("FATAL: 字体图集没开 mipmaps/三线性（世界空间文字会断笔画）")
     # 抽查 fallback 是否只剩这一项
     for f in EN_FONTS:
         q = os.path.join(mb, f + ".asset")
