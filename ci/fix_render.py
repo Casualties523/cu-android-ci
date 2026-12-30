@@ -701,6 +701,201 @@ SH_LIQ_FILL = _liq_shader(
 SH_WATER = SH_LIQ_WATER
 SH_LIQUID = SH_LIQ_DIRT
 
+# 主画面合成 pass（MainPassScreen.mat → "Shader Graphs/ScreenPass"）。
+# 原版 GLSL 在 sh102_spec/Shader_Graphs_ScreenPass.glsl：疼痛红晕（世界锚定血溅图）、
+# 低氧暗角、体力的反锐化、意识掉的隧状模糊、寒霜冰纹、过热暖偏、脏屏格挡、
+# 错乱色偏、震荡扭动、饱和/亮度/夜视/色阶量化。
+# 这一层以前是直通，所以实机上「受伤红屏」「缺氧发黑」「眩晕发飘」全都不见了。
+SH_SCREEN = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        _BlitTexture ("Source", 2D) = "white" {}
+        _MainTex ("Source", 2D) = "white" {}
+        _BlitScaleBias ("Scale Bias", Vector) = (1,1,0,0)
+        _ScreenIce ("Screen Ice", 2D) = "black" {}
+        _SampleTexture2D_7208f093b39a4b4bbcd5a9d0c30e47c2_Texture_1_Texture2D ("Dirt", 2D) = "black" {}
+        _SampleTexture2D_6f4676ee6a194673957ea638ac6e3bc9_Texture_1_Texture2D ("Dirt Mask", 2D) = "black" {}
+        _SampleTexture2D_7c233926384f459ea956215906aed791_Texture_1_Texture2D ("Blood", 2D) = "black" {}
+        _SampleTexture2D_f02d86d5227d471aa3b32755fd86122e_Texture_1_Texture2D ("Blood Noise", 2D) = "gray" {}
+        _SampleTexture2D_fc488d78c9744ac29c325d344d9e3721_Texture_1_Texture2D ("Blood Crust", 2D) = "black" {}
+        _Pain ("Pain", Float) = 0
+        _BloodAmount ("Blood Amount", Float) = 1
+        _Consciousness ("Consciousness", Float) = 1
+        _Stamina ("Stamina", Float) = 1
+        _FrostAmount ("Frost", Float) = 0
+        _OverheatAmount ("Overheat", Float) = 0
+        _BadFocusAmount ("Bad Focus", Float) = 0
+        _InsanityFX ("Insanity FX", Float) = 0
+        _BrightMult ("Bright Mult", Float) = 1
+        _LowOxyAmt ("Low Oxygen", Float) = 0
+        _Dirtyness ("Dirtyness", Float) = 0
+        _SaturationMult ("Saturation", Float) = 1
+        _Brightness ("Brightness", Float) = 0
+        _PosterizeSteps ("Posterize Steps", Float) = 124
+        _NightVisAmount ("Night Vision", Float) = 0
+        _PlayerPos ("Player Pos", Vector) = (0,0,0,0)
+    }
+    SubShader
+    {
+        Tags { "RenderPipeline"="UniversalPipeline" }
+        Cull Off ZWrite Off ZTest Always
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.5
+            #include "UnityCG.cginc"
+
+            struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
+
+            sampler2D _BlitTexture;
+            float4 _BlitScaleBias;
+            sampler2D _ScreenIce;
+            sampler2D _SampleTexture2D_7208f093b39a4b4bbcd5a9d0c30e47c2_Texture_1_Texture2D;
+            sampler2D _SampleTexture2D_6f4676ee6a194673957ea638ac6e3bc9_Texture_1_Texture2D;
+            sampler2D _SampleTexture2D_7c233926384f459ea956215906aed791_Texture_1_Texture2D;
+            sampler2D _SampleTexture2D_f02d86d5227d471aa3b32755fd86122e_Texture_1_Texture2D;
+            sampler2D _SampleTexture2D_fc488d78c9744ac29c325d344d9e3721_Texture_1_Texture2D;
+
+            float _Pain, _BloodAmount, _Consciousness, _Stamina, _FrostAmount;
+            float _OverheatAmount, _BadFocusAmount, _InsanityFX, _BrightMult;
+            float _LowOxyAmt, _Dirtyness, _SaturationMult, _Brightness;
+            float _PosterizeSteps, _NightVisAmount;
+            float4 _PlayerPos;
+
+            v2f vert (uint vid : SV_VertexID)
+            {
+                v2f o;
+                float2 p = float2((vid << 1) & 2, vid & 2);
+                o.pos = float4(p * 2 - 1, 0, 1);
+                o.uv = p * _BlitScaleBias.xy + _BlitScaleBias.zw;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float2 uv = i.uv;
+                float2 texel = 1.0 / max(_ScreenParams.xy, 1.0);
+                float2 d = uv * 2.0 - 1.0;
+                float rr = length(d);
+
+                // 精神错乱（_InsanityFX）：原版靠噪声贴图做缓慢扭动 + 色偏，
+                // 这里只用最低限度的正弦位移，避免整屏糊成一片。
+                if (_InsanityFX > 0.002)
+                {
+                    float t = _Time.y * 1.3;
+                    uv += float2(sin(uv.y * 9.0 + t), cos(uv.x * 7.0 + t * 1.3)) * _InsanityFX * 0.012;
+                }
+
+                float3 c = tex2D(_BlitTexture, uv).rgb;
+
+                // 5 抽样小半径模糊，供体力/意识两条通道用
+                float3 bl = c;
+                bl += tex2D(_BlitTexture, uv + float2(texel.x * 1.5, 0.0)).rgb;
+                bl += tex2D(_BlitTexture, uv - float2(texel.x * 1.5, 0.0)).rgb;
+                bl += tex2D(_BlitTexture, uv + float2(0.0, texel.y * 1.5)).rgb;
+                bl += tex2D(_BlitTexture, uv - float2(0.0, texel.y * 1.5)).rgb;
+                bl *= 0.2;
+
+                // 体力见底：原版做的是反锐化（画面发硬、发刺），不是压暗
+                float sharp = saturate((1.0 - _Stamina) * 1.6) * 0.5;
+                c += (c - bl) * sharp;
+
+                // 意识掉线：屏幕四周先糊再压暗（隧状视野）
+                float inert = saturate((1.0 - _Consciousness) * 1.4);
+                c = lerp(c, bl, saturate(inert * rr));
+                c *= lerp(1.0, 0.45, saturate(inert * rr * 0.8));
+
+                // 寒霜：冰纹贴图整体往白上顶，_FrostAmount 控制顶多高
+                if (_FrostAmount > 0.01)
+                {
+                    float3 ice = tex2D(_ScreenIce, uv).rgb;
+                    c = max(c, ice - (1.0 - saturate(_FrostAmount)));
+                }
+
+                // 失血：_BloodAmount 取 1 是正常，掉血就往灰里推（原版是饱和度倍率）
+                float lum = dot(c, float3(0.2126, 0.7152, 0.0722));
+                c = lerp(float3(lum, lum, lum), c, saturate(_BloodAmount));
+
+                // 过热：整体往暖橙偏
+                c *= lerp(float3(1.0, 1.0, 1.0),
+                          float3(1.12, 1.00, 0.84), saturate(_OverheatAmount));
+
+                // 晕眩/呕吐（_BadFocusAmount）：重影 + 四周压暗
+                if (_BadFocusAmount > 0.01)
+                {
+                    float bf = saturate(_BadFocusAmount);
+                    float3 ghost = tex2D(_BlitTexture, uv + float2(0.007, 0.003) * bf).rgb;
+                    c = lerp(c, ghost, bf * 0.55);
+                    c *= lerp(1.0, 0.72, saturate(rr * bf));
+                }
+
+                float3 outc = c;
+
+                // 疼痛：原版是「世界锚定」的血溅图 —— 以玩家（屏幕中心）为原点，
+                // 按 _Pain 放大，越疼这片血色越大、越覆盖四周。
+                float pain = saturate(_Pain);
+                if (pain > 0.004)
+                {
+                    float n = tex2D(_SampleTexture2D_f02d86d5227d471aa3b32755fd86122e_Texture_1_Texture2D, uv * 2.0).r - 0.5;
+                    float2 suv = (uv - 0.5) * (0.35 + pain * 2.6) + 0.5 + n * 0.04;
+                    float s1 = tex2D(_SampleTexture2D_7c233926384f459ea956215906aed791_Texture_1_Texture2D, suv).r;
+                    float s2 = tex2D(_SampleTexture2D_fc488d78c9744ac29c325d344d9e3721_Texture_1_Texture2D, uv).r;
+                    float m = s1 * pain * pain + s2 * 0.35;
+                    m = saturate((m - (1.03 - pain * pain)) * 3.3);
+                    m = m * m * (3.0 - 2.0 * m);
+                    m *= pain;
+                    outc = lerp(outc, float3(0.3120, 0.0390, 0.0364), saturate(m));
+                    outc *= lerp(1.0, 0.7, saturate(rr * pain));
+                }
+
+                // 低氧：原版是 cos 乘积暗角，_LowOxyAmt 一把整屏往黑里收
+                float oxy = min(_LowOxyAmt, 3.0);
+                if (oxy > 0.002)
+                {
+                    float vx = clamp(cos(abs(d.x) * oxy * 2.2), 0.0, 1.0);
+                    float vy = clamp(cos(abs(d.y) * oxy * 2.2), 0.0, 1.0);
+                    outc = lerp(float3(0.028, 0.022, 0.022), outc, vx * vy);
+                }
+
+                // 脏屏：格挡贴图的 alpha 当遮罩，往脏色上混
+                if (_Dirtyness > 0.01)
+                {
+                    float ga = tex2D(_SampleTexture2D_6f4676ee6a194673957ea638ac6e3bc9_Texture_1_Texture2D, uv).a;
+                    float gm = saturate((ga - (1.0 - 0.66 * _Dirtyness)) * 2.0);
+                    gm = gm * gm * (3.0 - 2.0 * gm);
+                    float3 dirt = tex2D(_SampleTexture2D_7208f093b39a4b4bbcd5a9d0c30e47c2_Texture_1_Texture2D, uv).rgb;
+                    outc = lerp(outc, dirt, gm * saturate(_Dirtyness));
+                }
+
+                // 错乱色偏：往暗黄红压
+                outc = lerp(outc, outc * float3(1.0, 0.92, 0.72) + float3(0.03, 0.0, 0.0),
+                            saturate(_InsanityFX));
+
+                float l2 = dot(outc, float3(0.2126, 0.7152, 0.0722));
+                outc = lerp(float3(l2, l2, l2), outc, _SaturationMult);
+                outc *= _BrightMult;
+                outc = saturate(outc);
+
+                // 夜视：开方提亮（NightVisAmount 只有 Experiment 那类角色有）
+                outc = lerp(outc, sqrt(outc), saturate(_NightVisAmount));
+
+                // 色阶量化（原版 124 / 800 阶），_Brightness 是那点抖动亮度
+                float q = 1.0 / max(_PosterizeSteps, 1.0);
+                float3 base = floor(outc / q) * q;
+                outc = base + _Brightness * (sqrt(saturate(base)) - base);
+
+                return fixed4(saturate(outc), 1.0);
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 SH_BONUS = r'''Shader "%(NAME)s"
 {
     Properties
@@ -763,56 +958,48 @@ SH_BONUS = r'''Shader "%(NAME)s"
                 float2 uv = i.uv;
                 float2 texel = _CuScreenSize.zw;
 
-                // 上岸后挂在镜头上的水珠：原版 BonusPass 用的是"按屏幕比例切 10 格 + 每格随机
-                // 一颗滴"的 voronoi，滴内把画面往外折一点并染上液体颜色，靠 _DropletAmount 随
-                // 时间淡出。以前的写法只是拿噪声推一下 uv，而且染色的 alpha 取的是液体色 a
-                // （世界液体色里 a 基本是 0），所以画面上等于什么都没发生。
+                // 上岸后挂在镜头上的水珠：照 1.0.2 的 Shader_Graphs_BonusPass.glsl 复刻。
+                // 屏幕按宽高比切 10x10 格，每格里一颗随机圆心的小球；滴半径 = 0.30 *
+                // _DropletAmount，滴内把画面做小半径折射糊（12 抽样），并按 _DropletColor
+                // 做乘法染色。以前是自己编的"色片 + 0.85 混合"，才会铺出满屏浅蓝方块。
                 float2 suv = uv;
-                float drop = 0.0;
+                float2 drad = uv * 2.0 - 1.0;
+                float rr = length(drad);
+            float drop = 0.0;
                 float3 dropTint = _DropletColor.rgb;
-                if (_DropletAmount > 0.001)
+                if (_DropletAmount > 0.002)
                 {
                     float2 asp = float2(1.0, _ScreenParams.y / max(_ScreenParams.x, 1.0));
-                    float2 d = (uv * asp + _DropletNoise) * 10.0;
-                    float2 cell = floor(d);
-                    float2 f = frac(d);
+                    float2 dn = (uv + _DropletNoise) * asp * 10.0;
+                    float2 cell = floor(dn);
+                    float2 f = frac(dn);
                     float bestd = 9.0;
                     for (int oy = -1; oy <= 1; oy++)
                     {
                         for (int ox = -1; ox <= 1; ox++)
                         {
-                            float2 c = float2(ox, oy);
-                            float2 h = float2(ciHash2(cell + c), ciHash2(cell + c + float2(17.0, 31.0)));
-                            float2 ctr = c + h;
-                            bestd = min(bestd, length(f - ctr));
+                            float2 cc = float2(ox, oy);
+                            float2 h = float2(ciHash2(cell + cc), ciHash2(cell + cc + float2(17.0, 31.0)));
+                            bestd = min(bestd, length(f - (cc + h)));
                         }
                     }
-                    // 原版：滴半径 = 0.30 * _DropletAmount，边缘 0.15 格宽做 smoothstep 软边，
-                    // 出来的是一团"局部模糊"的水珠，不是一块色片。
-                    drop = saturate((0.30 * saturate(_DropletAmount) - bestd) / 0.15);
+                    // 原版：mask = 1 - bestd，门槛 = 1 - _DropletAmount*0.30，
+                    //      再 (x - 门槛) * 6.667 夹 0..1、smoothstep、*0.77
+                    float thr = 1.0 - saturate(_DropletAmount) * 0.30;
+                    drop = saturate((1.0 - bestd - thr) * 6.66666651);
                     drop = drop * drop * (3.0 - 2.0 * drop) * 0.77;
                 }
-                // 精神失常：缓慢扭动
-                if (_Insanity > 0.001)
-                {
-                    float t = _Time.y * 1.7;
-                    uv += float2(sin(uv.y * 14.0 + t) , cos(uv.x * 12.0 + t)) * _Insanity * 0.004;
-                }
 
-                // 模糊：_BlurIntensity 平时 0，泡水约 1.5，昏迷/缺氧更高。
-                // 13 抽样三环，半径按屏幕高度比例走，权重和为 1，不改变整体亮度。
-                // 水珠的本质是"这块地方模糊掉"：原版把滴的遮罩和泡水模糊取较大值，
-                // 一起驱动同一套 13 抽样的径向模糊。之前把滴做成染色色片，才会出现一片片
-                // 灰白色的圆饼盖住画面。
-                float blur = saturate(max(_BlurIntensity / 3.0, drop));
+                // 模糊半径：意识模糊/泡水/水珠遮罩三者取最大（原版 clamp(_BlurIntensity*r-0.1)）
+                float rad = saturate(max(max(_BlurIntensity * rr - 0.1, _WaterAmount), drop));
                 fixed4 c;
-                if (blur < 0.004)
+                if (rad < 0.004)
                 {
                     c = tex2D(_MainTex, suv);
                 }
                 else
                 {
-                    float r = blur * 0.014;
+                    float r = rad * 0.015;
                     float2 ax = float2(r, 0);
                     float2 ay = float2(0, r);
                     float2 dg = float2(r, r) * 0.7071;
@@ -828,6 +1015,17 @@ SH_BONUS = r'''Shader "%(NAME)s"
                         + tex2D(_MainTex, b - float2(dg.x, -dg.y))) * 0.06;
                 }
 
+                // 眩晕（_Insanity）：原版沿屏幕中心旋转方向做一对反向取样再平均，
+                // 并且只压屏幕四周（(半径-0.4)*1.35），中间保持清楚。
+                if (_Insanity > 0.002)
+                {
+                    float t = _Time.y * 4.0;
+                    float2 dir = float2(sin(t), cos(t + 3.14159265));
+                    float2 off = dir * _Insanity * 0.015;
+                    float3 ip = (tex2D(_MainTex, suv + off).rgb + tex2D(_MainTex, suv - off).rgb) * 0.5;
+                    c.rgb = lerp(c.rgb, ip, saturate((rr - 0.4) * 1.35));
+                }
+
                 // 生病：偏绿发灰
                 if (_SicknessAmount > 0.001)
                 {
@@ -841,18 +1039,11 @@ SH_BONUS = r'''Shader "%(NAME)s"
                     float vig = saturate(dot(v, v) * 3.2);
                     c.rgb *= 1.0 - saturate(_HungerIntensity) * 0.55 * vig;
                 }
-                // 水滴本体：滴内染液体颜色 + 左上缘一道高光，强度跟 _DropletAmount 一起淡掉
+                // 滴内染色：原版是乘法混 `_DropletColor`（水=微青、石油=压黑、荧光藻=绿），
+                // 混合强度就是遮罩本身（最大 0.77）。
                 if (drop > 0.001)
                 {
-                    // 液体颜色决定水珠颜色：水=几乎不变（只是模糊+折射）、荧光藻=绿、
-                    // 石油=黑、岩浆/红泥=暗红。先把颜色按最亮通道归一保住色相（不然
-                    // 荧光藻那种暗绿乘上去只剩一团黑），再按液体本身亮度决定压多黑。
-                    float3 tint = (dropTint.r > 0.02 || dropTint.g > 0.02 || dropTint.b > 0.02)
-                        ? dropTint : float3(1.0, 1.0, 1.0);
-                    float3 hue = tint / max(0.001, max(tint.r, max(tint.g, tint.b)));
-                    float tlum = dot(tint, float3(0.299, 0.587, 0.114));
-                    float dark = lerp(0.28, 1.0, saturate(tlum * 1.5));   // 石油这类暗色液体直接压黑
-                    c.rgb = lerp(c.rgb, c.rgb * hue * dark, drop * 0.85);
+                    c.rgb = lerp(c.rgb, c.rgb * dropTint, drop);
                 }
                 return c;
             }
@@ -2094,7 +2285,7 @@ def pick_template(name):
     if "damagescreen" in n:
         return "damage", SH_DAMAGE
     if "screenpass" in n:
-        return "blit", SH_BLIT
+        return "screen", SH_SCREEN
     if "textmeshpro" in n:
         if "bitmap" in n or "sprite" in n:
             return "bitmap", SH_BITMAP
