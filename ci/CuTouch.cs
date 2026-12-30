@@ -374,6 +374,12 @@ public class CuTouch : MonoBehaviour
         return whiteTex;
     }
 
+    // 交易界面里只留左键、右键两格；其它键既不画也不响应。光标照常按锚点拖。
+    private static bool BtnAlive(Btn b, bool suppress)
+    {
+        return !suppress || b.act == "attack" || b.act == "iteminteract";
+    }
+
     // 商人交易界面开着时整层触屏键收起：它既挡视线也挡光标。
     // 光标拖动必须继续（交易界面只能靠光标点），按键则一律不响应。
     private static bool UiSuppressed()
@@ -467,12 +473,10 @@ public class CuTouch : MonoBehaviour
             // 这根手指没落在任何虚拟键上 -> 它是在拖光标（相对拖动，不是指哪跳哪）
             // 暂停 / 设置页打开时（InGame=false）不拖光标：光标冻结、由画布直接点按
             bool onButton = false;
-            if (!suppress)
+            for (int b = 0; b < defs.Length; b++)
             {
-                for (int b = 0; b < defs.Length; b++)
-                {
-                    if (BtnRect(defs[b]).Contains(gp)) { onButton = true; break; }
-                }
+                if (!BtnAlive(defs[b], suppress)) continue;
+                if (BtnRect(defs[b]).Contains(gp)) { onButton = true; break; }
             }
             // 正在拖光标的那根手指，划过任何按键都不算"按在按键上"：否则光标
             // 拖到按键那片区域就停住不动，手感上就是断触。
@@ -507,10 +511,11 @@ public class CuTouch : MonoBehaviour
                 aimFinger = -1;
             }
 
-            if (phaseDown && !suppress)
+            if (phaseDown)
             {
                 for (int b = 0; b < defs.Length; b++)
                 {
+                    if (!BtnAlive(defs[b], suppress)) continue;
                     if (BtnRect(defs[b]).Contains(gp))
                     {
                         if (defs[b].act == ACT_STICK)
@@ -757,11 +762,12 @@ public class CuTouch : MonoBehaviour
     {
         // 只在实际操控时出现：存档内、没暂停、没开设置页（编辑态走 DrawEdit）
         if (!WorldReady || !InGame || appear <= 0.01f) return;
-        if (UiSuppressed()) return;   // 交易界面里把键位整层收起
+        bool hideOthers = UiSuppressed();   // 交易界面里只留左右键
         Texture2D wt = WhiteTex();
 
         for (int i = 0; i < defs.Length; i++)
         {
+            if (!BtnAlive(defs[i], hideOthers)) continue;
             Rect r = BtnRect(defs[i]);
             if (defs[i].act == ACT_STICK) { DrawStick(r, wt); continue; }
             bool h = Held(defs[i].act);
