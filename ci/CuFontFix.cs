@@ -43,6 +43,20 @@ public static class CuFontFix
         }
         try
         {
+            // 场景加载钩子只能覆盖"加载时已在场景里"的文字。第 11 层那种世界里后生成的
+            // 东西（EndLab 里的科学家 Talker、各种 NPC）是 WorldGeneration 运行时 Instantiate
+            // 的，它们的 TMP 字体还指着导出时的坏 unifont —— 结果就是"人说话但一个字不显示"。
+            // 所以再挂一只常驻物体，低频扫一遍，把新冒出来的文字也换成运行时那张动态字体。
+            GameObject host = new GameObject("[CuFontSweep]");
+            UnityEngine.Object.DontDestroyOnLoad(host);
+            host.AddComponent<CuFontSweep>();
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogError("[CuFont] sweep hook failed: " + e);
+        }
+        try
+        {
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
         catch (System.Exception e)
@@ -176,5 +190,48 @@ public static class CuFontFix
         }
         // 就地改 List 有时不会触发 TMP 的哈希失效，重挂一份确保生效
         if (dirty) f.fallbackFontAssetTable = new List<TMP_FontAsset>(list);
+    }
+
+    /// <summary>把新冒出来、字体还是坏 unifont 的文字换掉。给 CuFontSweep 定格调用。</summary>
+    public static void SweepNew()
+    {
+        if (!ready || dyn == null) return;
+        int swapped = 0;
+        try
+        {
+            TMP_Text[] texts = Object.FindObjectsOfType<TMP_Text>(true);
+            for (int i = 0; i < texts.Length; i++)
+            {
+                TMP_Text t = texts[i];
+                if (t == null) continue;
+                TMP_FontAsset f = t.font;
+                if (f == null || f == dyn || !IsBad(f)) continue;
+                t.font = dyn;
+                swapped++;
+            }
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogError("[CuFont] sweep failed: " + e);
+        }
+        if (swapped > 0) Debug.Log("[CuFont] sweep swapped=" + swapped);
+    }
+}
+
+
+/// <summary>
+/// 低频扫新文字：把运行时才生成、字体还指着坏 unifont 的 TMP 换成动态字体。
+/// 只在场景里的文字数量变了 / 发现坏字体时才动作，平时就是个空 Update。
+/// </summary>
+public class CuFontSweep : MonoBehaviour
+{
+    private float t;
+
+    private void Update()
+    {
+        t += Time.unscaledDeltaTime;
+        if (t < 1.0f) return;
+        t = 0f;
+        CuFontFix.SweepNew();
     }
 }

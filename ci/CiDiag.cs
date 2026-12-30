@@ -882,6 +882,8 @@ public class CiDiag : MonoBehaviour
     static string plyScrInfo = "-";
     static string pnearInfo = "-";   // 1 自动跟货（默认） / 0 环留在蓝心原点
     static Transform ringTarget;
+    static Transform podCacheT;
+    static float podCacheTime;
     static string ringTargetName = "-";
     static string ringTopName = "-";
     static Vector3 ringOffset;
@@ -1054,7 +1056,16 @@ public class CiDiag : MonoBehaviour
         // 5 = 环顶到钻机(永远)  6 = 环留在蓝心原点(原版对照)  7 = 只跟"看得见"的那只
         CargoAnchor = (CargoMode == 6) ? 0 : (CargoMode == 7 ? 3 : 2);
         global::BlueHeart m = global::BlueHeart.main;
-        if (m == null) return;
+        if (m == null)
+        {
+            // 蓝心被销毁（拿完货 → 进入结尾过场 → Object.Destroy）之后，CuRing2 是挂在
+            // 场景根上的独立物体，不会跟着没。这里必须主动关掉，否则那圈"正在扩散的半圆"
+            // 会永远停在最后的位置上（实机表现就是"圆圈扩散结果被定住、不消失"）。
+            if (cuRingSr != null) cuRingSr.enabled = false;
+            ringTarget = null;
+            ringInfo = "off no-heart";
+            return;
+        }
         try { bhCount = UnityEngine.Object.FindObjectsOfType<global::BlueHeart>().Length; } catch { }
 
         Transform sq = m.transform.Find("Square");
@@ -1066,7 +1077,15 @@ public class CiDiag : MonoBehaviour
         anchInfo = "heart";
         ringTarget = null;
         podCount = 0;
-        Transform pod = NearestPod(m.transform.position, 40f);
+        // NearestPod 内部要扫全部 BuildingEntity / SpriteRenderer，每帧跑一次就是一次
+        // 全场景遍历 + 大数组分配（实机上表现为"环一扩散就卡"）。这里改成 0.4 秒认一次货，
+        // 中间沿用上次的结果；目标被销毁就立刻重认。
+        if (podCacheT == null || Time.unscaledTime - podCacheTime > 0.4f)
+        {
+            podCacheT = NearestPod(m.transform.position, 40f);
+            podCacheTime = Time.unscaledTime;
+        }
+        Transform pod = podCacheT;
         SpriteRenderer ts = (pod != null) ? pod.GetComponent<SpriteRenderer>() : null;
         if (pod != null) podCount = 1;
         SpriteRenderer selfSr = m.GetComponent<SpriteRenderer>();
