@@ -2204,21 +2204,27 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
                 }
 
                 // --- 眼伤遮罩 ---
+                // PlayerCamera 的取值：单眼瞎 = 1，双眼瞎/蒙眼 = 2（再叠加 stroke*0.7/100）。
+                // 原版 1 档是"圆形视野 + 四周压暗"，2 档才是全黑，所以这里按原始值分档。
                 if (eye > 0.002)
                 {
+                    float blind = saturate(_EyeDamage - 1.0);   // 0=还有一只眼，1=彻底瞎
                     float2 d = uv - 0.5;
-                    float r = length(d) * 2.0;                 // 0 中心 → 1 屏幕边
-                    // 原版是"世界半径 0.067 掉一档"的圆形视野；屏幕半径换算过来就是
-                    // 边缘随伤害掉到 0.35，中心最后一起黑掉。
-                    float vis = saturate(1.0 - r * (0.30 + 0.40 * eye) * eye * 1.4);
+                    float r = length(d) * 2.0;                  // 0 中心 → 1 屏幕边
+                    // 视野随眼伤收缩：满一档时边缘掉到约 0.35
+                    float vis = saturate(1.0 - r * (0.55 + 0.45 * eye));
                     // 朝受伤那一侧（左右）压得更黑
                     float side = saturate(0.5 + d.x * _DirectionMult * 2.0);
-                    vis *= lerp(1.0, 1.0 - 0.60 * side, eye);
-                    // 彻底瞎（eye 到 1）整屏收黑，只留中间一点余光
-                    vis = lerp(vis, vis * 0.05, saturate((eye - 0.86) * 7.0));
+                    vis *= lerp(1.0, 1.0 - 0.45 * side, eye);
                     float lum2 = dot(c, float3(0.2126, 0.7152, 0.0722));
-                    c = lerp(float3(lum2, lum2, lum2) * 0.8, c, vis);
+                    c = lerp(float3(lum2, lum2, lum2) * 0.85, c, vis);
                     c *= vis;
+                    // 彻底瞎：整屏只留中心一点余光
+                    if (blind > 0.002)
+                    {
+                        float hole = 1.0 - smoothstep(0.0, 0.28, r * (1.0 - blind * 0.7));
+                        c *= lerp(1.0, hole * 0.10, blind);
+                    }
                 }
 
                 // --- 辐射白点 ---
