@@ -1020,9 +1020,12 @@ SH_BONUS = r'''Shader "%(NAME)s"
                         }
                     }
                     // mask = 1 - bestd，门槛 1 - _DropletAmount*0.30，再 (x-门槛)*6.667 → smoothstep → *0.77
-                    float thr = 1.0 - saturate(_DropletAmount) * 0.30;
-                    drop = saturate((1.0 - bestd - thr) * 6.66666651);
-                    drop = drop * drop * (3.0 - 2.0 * drop) * 0.77;
+                    // 门槛与振幅在原版（0.30 / 6.667 / 0.77）基础上按实机观感放宽：
+                    // 半径 0.45 格让珠子互相连成一片水膜、边缘给 5.0 更软；
+                    // 振幅压到 0.55，水膜铺得开但更透，不至于糊住视野。
+                    float thr = 1.0 - saturate(_DropletAmount) * 0.45;
+                    drop = saturate((1.0 - bestd - thr) * 5.0);
+                    drop = drop * drop * (3.0 - 2.0 * drop) * 0.55;
                 }
 
                 // 模糊半径：意识模糊 / 泡水 / 水珠 三者取最大（原版 clamp(_BlurIntensity*r-0.1)）
