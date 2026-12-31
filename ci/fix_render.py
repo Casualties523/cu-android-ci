@@ -1852,6 +1852,18 @@ SH_SDF = r'''Shader "%(NAME)s"
 }
 '''
 
+# r161：TMP 官方 TextMeshPro/Mobile/Distance Field 着色器（3.0.x 原版源码，
+# 去掉 CustomEditor 与 UnityUI.cginc 仅此两处改动）。之前几轮用的是自己写的
+# SDF 近似公式，问题：
+#   1) 原版是预乘混合（Blend One OneMinusSrcAlpha），面颜色在顶点里已经乘过 alpha，
+#      我们自己那版用 SrcAlpha 再乘一次，细笔画就被二次压暗 → "发虚、像空心"；
+#   2) 原版抗锯齿带宽是顶点算出来的 scale（由字号与 _GradientScale 决定），
+#      比屏空间 fwidth 更贴近 TMP 的图集约定；
+#   3) 轮廓/柔和度/底衬都是在顶点里算好再插值，边缘不会来回抖。
+# 直接用官方源码，一个字都不改，这才是"照原版"。
+_tmp_auth_path = os.path.join(HERE, "tmp_shader", "TMP_SDF_Mobile.txt")
+SH_TMP_AUTH = open(_tmp_auth_path, encoding="utf-8").read()
+
 SH_BITMAP = r'''Shader "%(NAME)s"
 {
     Properties
@@ -2412,7 +2424,7 @@ def pick_template(name):
     if "textmeshpro" in n:
         if "bitmap" in n or "sprite" in n:
             return "bitmap", SH_BITMAP
-        return "sdf", SH_SDF
+        return "tmp_sdf", SH_TMP_AUTH
     if "fallbackerror" in n:
         return "error", SH_ERROR
     # 地形/背景用的 URP 2D 精灵着色：这一层才承担全局压暗+暗角+颗粒
@@ -2591,6 +2603,21 @@ def feature_pass_shader_names():
         if nm:
             names.add(nm)
     return names
+
+
+def install_tmp_cginc():
+    """把官方 TMP shader 依赖的 TMPro_Properties.cginc 放进工程。
+
+    Unity 的 #include 是按文件名在工程里找的，所以直接放在 Assets/Shader/ 下即可；
+    .meta 交给 Unity 导入时生成（include 不依赖 guid）。
+    """
+    src = os.path.join(HERE, "tmp_shader", "TMPro_Properties.txt")
+    dst = os.path.join(ROOT, "Assets", "Shader", "TMPro_Properties.cginc")
+    if not os.path.exists(src):
+        log("WARN TMPro_Properties 模板缺失，TMP 官方 shader 会编不过")
+        return
+    write(dst, open(src, encoding="utf-8").read())
+    log("installed TMPro_Properties.cginc (%d bytes)" % os.path.getsize(dst))
 
 
 def shader_fix():
@@ -3057,6 +3084,7 @@ def main():
         print("project dir not found: " + ROOT)
         return 1
     tmp_font_fix()
+    install_tmp_cginc()
     shader_fix()
     reconcile_shader_properties()
     material_fix()

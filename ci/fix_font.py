@@ -174,7 +174,13 @@ def do_font():
     # 所以：带真字形表的资产一律 Static(0) 且保持自带图集尺寸，只修 guid 不碰其它字段。
     baked = "  - m_Index:" in s
     if baked:
-        s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>0", s)
+        # r161：即便带了预烤字形表，也要开回 Dynamic(1)。
+        # 理由：静态模式下 TMP 绝不现场生成字形，数据源里没有的字
+        # （实机例子：「旧大桥中的一员」的「桥」，zh-CN.json / Assets /
+        # global-metadata 里都查不到，是运行时拼出来的）就永远显示空白。
+        # 预烤表继续当"初始库存"，缺什么由 TMP 从源 OTF 现烤补进来。
+        s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>1", s)
+        s = re.sub(r"(m_IsMultiAtlasTexturesEnabled:\s*)\d+", r"\g<1>1", s)
     else:
         s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>1", s)
         s = re.sub(r"(m_AtlasWidth:\s*)\d+", r"\g<1>1024", s)
@@ -333,11 +339,13 @@ def verify():
     pm = re.search(r"m_AtlasPopulationMode:\s*(\d+)", t)
     im = re.search(r"m_IsMultiAtlasTexturesEnabled:\s*(\d+)", t)
     gcount = t.count("  - m_Index:")
+    ok_font = bool(src_ok and gcount > 1000 and pm and pm.group(1) == "1"
+                   and im and im.group(1) == "1")
     print("verify sourceOTF=%s glyphs=%d popMode=%s isMulti=%s  %s"
           % (src_ok, gcount, pm.group(1) if pm else "?", im.group(1) if im else "?",
-             "OK" if src_ok and gcount > 1000 and pm and pm.group(1) == "0" else "BAD"))
-    if not (src_ok and gcount > 1000 and pm and pm.group(1) == "0"):
-        raise SystemExit("FATAL: unifont 不是带真字形表的 Static 资产（空表/动态都会退回乱字）")
+             "OK" if ok_font else "BAD"))
+    if not ok_font:
+        raise SystemExit("FATAL: unifont 必须是 Dynamic(1)+预烤字形表+multi-atlas(1)，缺一项缺字就空白")
     meta = P("Assets", "Texture2D", ATLAS_NAME + ".meta")
     if os.path.exists(meta):
         mt = open(meta, encoding="utf-8", errors="replace").read()
@@ -353,11 +361,11 @@ def verify():
         bm = re.search(r"\n    mipBias:\s*(-?[\d.]+)", mt)
         ok = bool(mi and mi.group(1) == "0" and fm and fm.group(1) == "1"
                   and bm and float(bm.group(1)) == 0.0)
-        print("verify atlasMeta bitmap(mipmap=%s filter=%s mipBias=%s)  %s"
+        print("verify atlasMeta sdf-nomip(mipmap=%s filter=%s mipBias=%s)  %s"
               % (mi.group(1) if mi else "?", fm.group(1) if fm else "?",
                  bm.group(1) if bm else "?", "OK" if ok else "BAD"))
         if not ok:
-            raise SystemExit("FATAL: 字体图集必须是不带 mip 的位图（mipmap=0/filter=1/mipBias=0）")
+            raise SystemExit("FATAL: 距离场图集必须不带 mip（mipmap=0/filter=1/mipBias=0）")
         # 图集是 4096x12288（112px 字模），maxTextureSize 若小于这个高度，Unity 会把它
         # 降采样成 8192 —— 字模白丢 1.5 倍密度，上机就是"糊且细"。必须拦住。
         ms = re.findall(r"maxTextureSize:\s*(\d+)", mt)
