@@ -29,6 +29,13 @@ import collections
 
 MARK = "[fix_case]"
 
+# Windows runner 的控制台默认 cp1252，打印中文会直接 UnicodeEncodeError 把步骤打挂
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 
 def walk_files(root):
     out = []
@@ -49,7 +56,7 @@ def rename_with_meta(path, new_path):
 def remove_case_collisions(project):
     assets = os.path.join(project, "Assets")
     if not os.path.isdir(assets):
-        print("%s 找不到 %s" % (MARK, assets))
+        print("%s assets dir not found: %s" % (MARK, assets))
         return 0
     # 只看资产本体：.meta 跟着本体走，不单独参与分组
     files = [f for f in walk_files(assets) if not f.endswith(".meta")]
@@ -62,17 +69,17 @@ def remove_case_collisions(project):
             continue
         paths.sort()
         keep = paths[0]
-        print("%s 保留 %s" % (MARK, os.path.relpath(keep, project)))
+        print("%s keep %s" % (MARK, os.path.relpath(keep, project)))
         for i, p in enumerate(paths[1:], start=2):
             stem, ext = os.path.splitext(p)
             new_p = "%s__ci%d%s" % (stem, i, ext)
             if os.path.exists(new_p):
-                print("%s 跳过（目标已存在） %s" % (MARK, new_p))
+                print("%s skip (target exists) %s" % (MARK, new_p))
                 continue
             rename_with_meta(p, new_p)
             renamed += 1
-            print("%s 改名 %s -> %s" % (MARK, os.path.relpath(p, project),
-                                        os.path.relpath(new_p, project)))
+            print("%s rename %s -> %s" % (MARK, os.path.relpath(p, project),
+                                          os.path.relpath(new_p, project)))
     return renamed
 
 
@@ -130,14 +137,14 @@ def repair_sprite_textures(project, guid_index):
                     pick = (g2, p2)
                     break
         if not pick:
-            print("%s 贴图悬空且无从回绑: %s -> %s" % (MARK, os.path.basename(p), tex_guid))
+            print("%s dangling texture, no rebind candidate: %s -> %s" % (MARK, os.path.basename(p), tex_guid))
             continue
         new_txt = re.sub(r"(texture: \{fileID: \d+, guid: )\w+", r"\g<1>" + pick[0], txt, count=1)
         with open(p, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(new_txt)
         fixed += 1
-        print("%s 回绑 %s: %s -> %s (%s)" % (MARK, os.path.basename(p), tex_guid, pick[0],
-                                            os.path.basename(pick[1])))
+        print("%s rebind %s: %s -> %s (%s)" % (MARK, os.path.basename(p), tex_guid, pick[0],
+                                               os.path.basename(pick[1])))
     return fixed
 
 
@@ -156,13 +163,13 @@ def png_size(path):
 
 def main():
     if len(sys.argv) < 2:
-        print("用法: fix_case_names.py <ExportedProject>")
+        print("usage: fix_case_names.py <ExportedProject>")
         return 2
     project = sys.argv[1]
     renamed = remove_case_collisions(project)
     idx = build_guid_index(project)
     fixed = repair_sprite_textures(project, idx)
-    print("%s 改名 %d 个文件，回绑 %d 个 sprite 贴图" % (MARK, renamed, fixed))
+    print("%s renamed=%d rebound=%d" % (MARK, renamed, fixed))
     return 0
 
 
