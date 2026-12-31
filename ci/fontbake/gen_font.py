@@ -128,12 +128,11 @@ def main():
                 sdf=None, rx=0, ry=0, rw=0, rh=0))
             continue
         gray = render_glyph(font_pil, ch, px_w, px_h, x0, y1, S)
-        # r157：回到原版编码 —— 位图 alpha（不做距离场）。
-        # 原资产 m_AtlasRenderMode 是"位图/光栅"那一路，图集里存的就是字形本身的
-        # 抗锯齿灰度。之前改存 SDF 后，渲染器不管按哪种读法都会把边缘摊开/削细，
-        # 小字号就发糊、笔画发细（实机："模糊""小的可怜"）。位图 + 原样取 alpha
-        # 才是原版观感。
-        sdf = gray
+        # r159：回到距离场（SDF）。原资产 m_AtlasRenderMode = 4134 = SDFAA，
+        # 原版就是距离场编码 —— 这点之前判断成"位图"是错的。
+        # 位图在实机上被双线性缩小 4 倍采样时必然发糊；距离场配上尺度无关抗锯齿
+        # （shader 里用 fwidth）才能在任意字号下保持笔画锐利。
+        sdf = to_sdf(gray)
         glyphs.append(dict(
             uni=uni, idx=uni,
             mw=float(x1 - x0) * S, mh=float(y1 - y0) * S,

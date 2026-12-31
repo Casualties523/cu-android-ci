@@ -1818,15 +1818,20 @@ SH_SDF = r'''Shader "%(NAME)s"
 
             fixed4 frag (v2f i) : SV_Target
             {
-                // r157：图集回到原版编码（位图抗锯齿灰度），alpha 就是覆盖率，原样取用。
-                // 这里绝不能再套距离场阈值化：位图字形的 1 像素边缘被阈值化后会削细，
-                // 小字号直接变成"发细、看不清"。SDF 那套只在图集真是距离场时才成立。
+                // r159：图集是真正的距离场（原版 m_AtlasRenderMode=4134 SDFAA）。
+                // 编码约定：0.5=字形轮廓，1 像素距离 = 1/(2*9) 的 alpha 步进。
+                // 因此 (a-0.5)*18 就是"纹理像素单位的带符号距离"。
+                // 抗锯齿宽度取 fwidth：屏幕 1 像素对应多少纹理距离，字号越小它越大，
+                // 天然随缩放自适应 —— 这是距离场能在大图集缩小 4 倍时仍然锐利的关键，
+                // 换成固定像素宽的阈值带就又会糊（r155/r156 就是这么翻的车）。
                 float d = tex2D(_MainTex, i.uv).a;
-                float a = d;
+                float dist = (d - 0.5) * 18.0;
+                float w = max(fwidth(d) * 18.0 * 0.8, 0.35);
+                float a = smoothstep(-w, w, dist);
                 fixed4 col = _FaceColor * i.color;
                 if (_OutlineWidth > 0.001)
                 {
-                    float oa = saturate(d + _OutlineWidth * 0.5);
+                    float oa = saturate(0.5 + (dist + _OutlineWidth * 9.0) / w * 0.5);
                     col = lerp(_OutlineColor * fixed4(i.color.rgb, 1), col, a);
                     a = lerp(oa, a, a);
                     a = max(a, oa * _OutlineColor.a);
