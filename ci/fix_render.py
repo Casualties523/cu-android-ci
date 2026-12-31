@@ -949,6 +949,22 @@ SH_BONUS = r'''Shader "%(NAME)s"
                 return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
             }
 
+            // 原版 BonusPass 定水珠圆心的哈希：整数线性同余（1103515245 / 668265261 / 移位异或），
+            // 全部对整数格号运算、不经过 sin。手机上 sin 哈希会掉到半精度、整屏返回同一个值，
+            // 于是每颗珠子落在格内同一个相对位置，看起来就是一排排整齐的圆点。
+            float2 cuDropHash (float2 cell)
+            {
+                int2 ic = int2(floor(cell));
+                uint a = uint(ic.y) ^ 1103515245u;
+                uint b = a + uint(ic.x);
+                uint c = a * b;
+                uint d = (c >> 5u) ^ c;
+                uint e = d * 668265261u;
+                float v1 = float(e >> 8u);
+                float v2 = float((a ^ (e << 3u)) >> 8u);
+                return float2(sin(v2 * 5.96046493e-06), cos(v1 * 5.96046493e-06));
+            }
+
             float ciNoise2 (float2 p)
             {
                 float2 i = floor(p);
@@ -998,9 +1014,8 @@ SH_BONUS = r'''Shader "%(NAME)s"
                         for (int ox = -1; ox <= 1; ox++)
                         {
                             float2 off = float2(ox, oy);
-                            // 原版归一点的方式：两组哈希经 sin/cos 映到格内，再与格心做向量
-                            float2 hh = float2(ciHash2(cell + off), ciHash2(cell + off + float2(37.0, 71.0)));
-                            float2 pt = 0.5 + 0.5 * float2(cos(hh.x * 6.2831853), sin(hh.y * 6.2831853));
+                            // 原版：每格哈希经 sin/cos 映到格内，再与格内坐标做向量取最短距离
+                            float2 pt = 0.5 + 0.5 * cuDropHash(cell + off);
                             bestd = min(bestd, length(f - (off + pt)));
                         }
                     }
