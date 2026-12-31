@@ -344,6 +344,9 @@ jobs:
           tar -xf project.tar
           (Get-ChildItem ExportedProject).Name -join ','
 
+      - name: 消除大小写同名资源（Windows 解包会把 dislocatedBone/dislocatedbone 撞成一份，医疗面板骨头图标变白块）
+        run: python ci\fix_case_names.py ExportedProject
+
       - name: 版本对齐并注入构建脚本
         run: |
           Set-Content -Path ExportedProject\ProjectSettings\ProjectVersion.txt -Value "m_EditorVersion: 2022.3.62f3"
