@@ -172,19 +172,18 @@ def do_font():
     # 立刻溢到第二张图集，而 TMP 一个文本框只挂一张 _MainTex，混图集的字全部按错坐标取图
     # —— 这就是"员工（300）"括号糊成一团、句子中间空洞、字挤在一起的总根。
     # 所以：带真字形表的资产一律 Static(0) 且保持自带图集尺寸，只修 guid 不碰其它字段。
-    baked = "  - m_Index:" in s
-    if baked:
-        # r161：即便带了预烤字形表，也要开回 Dynamic(1)。
-        # 理由：静态模式下 TMP 绝不现场生成字形，数据源里没有的字
-        # （实机例子：「旧大桥中的一员」的「桥」，zh-CN.json / Assets /
-        # global-metadata 里都查不到，是运行时拼出来的）就永远显示空白。
-        # 预烤表继续当"初始库存"，缺什么由 TMP 从源 OTF 现烤补进来。
-        s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>1", s)
-        s = re.sub(r"(m_IsMultiAtlasTexturesEnabled:\s*)\d+", r"\g<1>1", s)
-    else:
-        s = re.sub(r"(m_AtlasPopulationMode:\s*)\d+", r"\g<1>1", s)
-        s = re.sub(r"(m_AtlasWidth:\s*)\d+", r"\g<1>1024", s)
-        s = re.sub(r"(m_AtlasHeight:\s*)\d+", r"\g<1>1024", s)
+    # r162：payload 直接还原成"原版发行包里的那个状态"——Dynamic(1)、1024×1024 图集、
+    # padding 9、renderMode 4134、空字形表、multi-atlas 1、源字体指向 OTF。
+    # 原版就是这么运行的：字形由 TMP 在运行中按需从 OTF 现烤，所以我们不再自烘图集。
+    # 自烘那条路（4096×12288、2442 字形、112px 密度）的遗留问题是：一个文本框只能挂一张
+    # _MainTex、密度又和原版 90px 不一致，笔画在缩放采样里就出现"发虚/断/碎点"。
+    for pat, val in ((r"(m_AtlasPopulationMode:\s*)\d+", "1"),
+                     (r"(m_IsMultiAtlasTexturesEnabled:\s*)\d+", "1"),
+                     (r"(m_AtlasWidth:\s*)\d+", "1024"),
+                     (r"(m_AtlasHeight:\s*)\d+", "1024"),
+                     (r"(m_AtlasPadding:\s*)\d+", "9"),
+                     (r"(m_AtlasRenderMode:\s*)\d+", "4134")):
+        s = re.sub(pat, r"\g<1>" + val, s)
     left = re.findall(r"__[A-Z_]+__", s)
     dst = os.path.join(mb, FONT_FILE)
     with open(dst, "w", encoding="utf-8", newline="\n") as f:
@@ -339,13 +338,31 @@ def verify():
     pm = re.search(r"m_AtlasPopulationMode:\s*(\d+)", t)
     im = re.search(r"m_IsMultiAtlasTexturesEnabled:\s*(\d+)", t)
     gcount = t.count("  - m_Index:")
-    ok_font = bool(src_ok and gcount > 1000 and pm and pm.group(1) == "1"
-                   and im and im.group(1) == "1")
-    print("verify sourceOTF=%s glyphs=%d popMode=%s isMulti=%s  %s"
+    aw = re.search(r"m_AtlasWidth:\s*(\d+)", t)
+    ah = re.search(r"m_AtlasHeight:\s*(\d+)", t)
+    pad = re.search(r"m_AtlasPadding:\s*(\d+)", t)
+    rm = re.search(r"m_AtlasRenderMode:\s*(\d+)", t)
+    ok_font = bool(src_ok and gcount == 0 and pm and pm.group(1) == "1"
+                   and im and im.group(1) == "1"
+                   and aw and aw.group(1) == "1024" and ah and ah.group(1) == "1024"
+                   and pad and pad.group(1) == "9"
+                   and rm and rm.group(1) == "4134")
+    print("verify sourceOTF=%s glyphs=%d popMode=%s isMulti=%s atlas=%sx%s pad=%s rm=%s  %s"
           % (src_ok, gcount, pm.group(1) if pm else "?", im.group(1) if im else "?",
+             aw.group(1) if aw else "?", ah.group(1) if ah else "?",
+             pad.group(1) if pad else "?", rm.group(1) if rm else "?",
              "OK" if ok_font else "BAD"))
     if not ok_font:
-        raise SystemExit("FATAL: unifont 必须是 Dynamic(1)+预烤字形表+multi-atlas(1)，缺一项缺字就空白")
+        raise SystemExit("FATAL: unifont 必须是原版动态配置（Dynamic1/multi1/1024x1024/pad9/rm4134/空字形表）")
+    png = P("Assets", "Texture2D", ATLAS_NAME)
+    try:
+        from PIL import Image
+        sz = Image.open(png).size
+    except Exception as e:
+        sz = ("?", str(e))
+    print("verify atlasPng=%s  %s" % (sz, "OK" if sz == (1024, 1024) else "BAD"))
+    if sz != (1024, 1024):
+        raise SystemExit("FATAL: 图集必须是 1024×1024（和资产 m_AtlasWidth/Height、材质 _TextureWidth/Height 一致）")
     meta = P("Assets", "Texture2D", ATLAS_NAME + ".meta")
     if os.path.exists(meta):
         mt = open(meta, encoding="utf-8", errors="replace").read()
@@ -369,10 +386,22 @@ def verify():
         # 图集是 4096x12288（112px 字模），maxTextureSize 若小于这个高度，Unity 会把它
         # 降采样成 8192 —— 字模白丢 1.5 倍密度，上机就是"糊且细"。必须拦住。
         ms = re.findall(r"maxTextureSize:\s*(\d+)", mt)
-        big_ok = bool(ms) and min(int(x) for x in ms) >= 12288
+        big_ok = bool(ms) and min(int(x) for x in ms) >= 1024
         print("verify atlasMeta maxTextureSize=%s  %s" % (ms, "OK" if big_ok else "BAD"))
         if not big_ok:
-            raise SystemExit("FATAL: maxTextureSize 小于 12288，12288 高的图集会被降采样")
+            raise SystemExit("FATAL: maxTextureSize 小于 1024，1024 图集会被降采样")
+
+    # 材质上的 _TextureWidth/_TextureHeight 必须等于图集实际尺寸，否则 TMP 的
+    # underlay/outline 偏移量会按错的纹理尺寸换算，画面就是边上浮出一圈碎条。
+    mat = P("Assets", "Material", MAT_FILE)
+    ms_ = open(mat, encoding="utf-8-sig", errors="replace").read()
+    tw = re.search(r"_TextureWidth:\s*(\d+)", ms_)
+    th = re.search(r"_TextureHeight:\s*(\d+)", ms_)
+    mat_ok = bool(tw and th and tw.group(1) == "1024" and th.group(1) == "1024")
+    print("verify material _TextureWidth=%s _TextureHeight=%s  %s"
+          % (tw.group(1) if tw else "?", th.group(1) if th else "?", "OK" if mat_ok else "BAD"))
+    if not mat_ok:
+        raise SystemExit("FATAL: 材质 _TextureWidth/_TextureHeight 必须等于图集尺寸 1024")
     # 抽查 fallback 是否只剩这一项
     for f in EN_FONTS:
         q = os.path.join(mb, f + ".asset")
