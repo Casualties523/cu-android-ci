@@ -1861,7 +1861,8 @@ SH_SDF = r'''Shader "%(NAME)s"
 #      比屏空间 fwidth 更贴近 TMP 的图集约定；
 #   3) 轮廓/柔和度/底衬都是在顶点里算好再插值，边缘不会来回抖。
 # 直接用官方源码，一个字都不改，这才是"照原版"。
-_tmp_auth_path = os.path.join(HERE, "tmp_shader", "TMP_SDF_Mobile.txt")
+_CI_DIR = os.path.dirname(os.path.abspath(__file__))
+_tmp_auth_path = os.path.join(_CI_DIR, "tmp_shader", "TMP_SDF_Mobile.txt")
 SH_TMP_AUTH = open(_tmp_auth_path, encoding="utf-8").read()
 
 SH_BITMAP = r'''Shader "%(NAME)s"
@@ -2611,7 +2612,7 @@ def install_tmp_cginc():
     Unity 的 #include 是按文件名在工程里找的，所以直接放在 Assets/Shader/ 下即可；
     .meta 交给 Unity 导入时生成（include 不依赖 guid）。
     """
-    src = os.path.join(HERE, "tmp_shader", "TMPro_Properties.txt")
+    src = os.path.join(_CI_DIR, "tmp_shader", "TMPro_Properties.txt")
     dst = os.path.join(ROOT, "Assets", "Shader", "TMPro_Properties.cginc")
     if not os.path.exists(src):
         log("WARN TMPro_Properties 模板缺失，TMP 官方 shader 会编不过")
