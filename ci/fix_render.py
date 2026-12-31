@@ -1826,12 +1826,17 @@ SH_SDF = r'''Shader "%(NAME)s"
                 // 换成固定像素宽的阈值带就又会糊（r155/r156 就是这么翻的车）。
                 float d = tex2D(_MainTex, i.uv).a;
                 float dist = (d - 0.5) * 18.0;
-                float w = max(fwidth(d) * 18.0 * 0.8, 0.35);
-                float a = smoothstep(-w, w, dist);
+                // r160：带宽收窄到 0.45 像素、并给轮廓加一个正偏置（按 w 缩放）。
+                // 原因：112px 字模在屏幕上被缩小 4~7 倍，双线性平均会把 6~14px 的笔画
+                // 稀释成"灰线"，笔画越细细得越厉害（实机表现：字发虚、像空心）。
+                // 偏置等于原版 TMP 的 Face Dilate：小字号自动加粗、大字号几乎不动。
+                float w = max(fwidth(d) * 18.0 * 0.45, 0.35);
+                float dist2 = dist + w * 0.8;
+                float a = smoothstep(-w, w, dist2);
                 fixed4 col = _FaceColor * i.color;
                 if (_OutlineWidth > 0.001)
                 {
-                    float oa = saturate(0.5 + (dist + _OutlineWidth * 9.0) / w * 0.5);
+                    float oa = saturate(0.5 + (dist2 + _OutlineWidth * 9.0) / w * 0.5);
                     col = lerp(_OutlineColor * fixed4(i.color.rgb, 1), col, a);
                     a = lerp(oa, a, a);
                     a = max(a, oa * _OutlineColor.a);
