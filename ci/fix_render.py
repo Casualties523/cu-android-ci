@@ -864,6 +864,11 @@ SH_SCREEN = r'''Shader "%(NAME)s"
             fixed4 frag (v2f i) : SV_Target
             {
                 float2 uv = i.uv;
+                // 这一 pass 是自己拼的 clip 空间四边形（SV_VertexID）+ 默认 _BlitScaleBias，
+                // 在 Vulkan/D3D 这类「UV 原点在上」的平台上，source→临时RT→source 这一趟会上下翻，
+                // 表现是整幅世界倒立。URP 官方的 Blitter 是把翻转折进 _BlitScaleBias 才不翻的，
+                // 我们走的是 cmd.Blit，scaleBias 恒为 (1,1,0,0)，所以这里自己翻回来。
+                uv.y = 1.0 - uv.y;
                 float2 texel = 1.0 / max(_ScreenParams.xy, 1.0);
                 float2 d = uv * 2.0 - 1.0;
                 float rr = length(d);
