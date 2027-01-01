@@ -836,6 +836,7 @@ SH_SCREEN = r'''Shader "%(NAME)s"
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
 
             sampler2D _BlitTexture;
+            sampler2D _MainTex;                  // cmd.Blit 一定绑这一个；_BlitTexture 是 URP Blitter 的全局，手工 blit 不保证有值
             float4 _BlitScaleBias;
             sampler2D _ScreenIce;
             sampler2D _SampleTexture2D_7208f093b39a4b4bbcd5a9d0c30e47c2_Texture_1_Texture2D;
@@ -875,14 +876,14 @@ SH_SCREEN = r'''Shader "%(NAME)s"
                     uv += float2(sin(uv.y * 9.0 + t), cos(uv.x * 7.0 + t * 1.3)) * _InsanityFX * 0.012;
                 }
 
-                float3 c = tex2D(_BlitTexture, uv).rgb;
+                float3 c = tex2D(_MainTex, uv).rgb;
 
                 // 5 抽样小半径模糊，供体力/意识两条通道用
                 float3 bl = c;
-                bl += tex2D(_BlitTexture, uv + float2(texel.x * 1.5, 0.0)).rgb;
-                bl += tex2D(_BlitTexture, uv - float2(texel.x * 1.5, 0.0)).rgb;
-                bl += tex2D(_BlitTexture, uv + float2(0.0, texel.y * 1.5)).rgb;
-                bl += tex2D(_BlitTexture, uv - float2(0.0, texel.y * 1.5)).rgb;
+                bl += tex2D(_MainTex, uv + float2(texel.x * 1.5, 0.0)).rgb;
+                bl += tex2D(_MainTex, uv - float2(texel.x * 1.5, 0.0)).rgb;
+                bl += tex2D(_MainTex, uv + float2(0.0, texel.y * 1.5)).rgb;
+                bl += tex2D(_MainTex, uv - float2(0.0, texel.y * 1.5)).rgb;
                 bl *= 0.2;
 
                 // 体力见底：原版做的是反锐化（画面发硬、发刺），不是压暗
@@ -913,7 +914,7 @@ SH_SCREEN = r'''Shader "%(NAME)s"
                 if (_BadFocusAmount > 0.01)
                 {
                     float bf = saturate(_BadFocusAmount);
-                    float3 ghost = tex2D(_BlitTexture, uv + float2(0.007, 0.003) * bf).rgb;
+                    float3 ghost = tex2D(_MainTex, uv + float2(0.007, 0.003) * bf).rgb;
                     c = lerp(c, ghost, bf * 0.55);
                     c *= lerp(1.0, 0.72, saturate(rr * bf));
                 }
@@ -3153,7 +3154,7 @@ def bind_screen_features():
         ("BonusScreenPass", 1),   # 模糊：泡水 / 昏迷 / 缺氧
         ("AberPass", 1),          # 色散扭曲，参数为 0 时严格直通
         ("DamagePass", 1),   # 辐射颗粒（_RadAmount）+ 失血红屏，默认参数下严格直通
-        ("EffectsPass", 0),
+        ("EffectsPass", 1),   # 主画面合成：疼痛红晕/寒霜/低氧暗角/隧道视野/脏屏，全部靠这一层
     )
     done = []
     for name, active in plan:
