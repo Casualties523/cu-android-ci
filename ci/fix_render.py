@@ -237,6 +237,91 @@ SH_SPRITE = r'''Shader "%(NAME)s"
 }
 '''
 
+# 观察者（immortalsnail「蜗牛追杀」挑战里那只一直追着你的眼睛）。
+# 原版 Shader Graphs/ObserverShader 在反导出时只剩 DummyShaderTextExporter 空壳，
+# 之前被 pick_template 归到 blank（全透明），所以整只眼睛在世界里根本画不出来。
+# 这里按 sh102_spec/Shader_Graphs_ObserverShader.glsl 的 FRAGMENT 段逐行照抄：
+#   1) 按屏幕行取一次哈希当水平抖动，一只屏内所有行错开 → CRT 监视器那种水波纹
+#   2) 整帧透明度 *= fract(sin(t*12.9898+t*78.233)*43758.547)*0.4+0.6 → 老录像带闪烁
+#   3) 乘顶点色、alpha==0 直接 discard
+SH_OBSERVER = r'''Shader "%(NAME)s"
+{
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _GraphTex ("Graph Texture", 2D) = "white" {}
+        _HasGraphTex ("Has Graph Texture", Float) = 0
+        _Color ("Tint", Color) = (1,1,1,1)
+        _RendererColor ("Renderer Color", Color) = (1,1,1,1)
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend SrcAlpha OneMinusSrcAlpha
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
+
+            struct appdata_t
+            {
+                float4 vertex : POSITION;
+                float4 color  : COLOR;
+                float2 uv     : TEXCOORD0;
+            };
+
+            struct v2f
+            {
+                float4 pos   : SV_POSITION;
+                fixed4 color : COLOR;
+                float2 uv    : TEXCOORD0;
+            };
+
+            sampler2D _MainTex;
+            sampler2D _GraphTex;
+            float _HasGraphTex;
+            fixed4 _Color;
+            fixed4 _RendererColor;
+
+            v2f vert (appdata_t v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = v.uv;
+                o.color = v.color * _Color * _RendererColor;
+                return o;
+            }
+
+            fixed4 frag (v2f i) : SV_Target
+            {
+                float yNorm = i.pos.y / max(_ScreenParams.y, 1.0);
+                float tt = 1.0 + _Time.y - yNorm;
+                float jitter = frac(sin(dot(float2(tt, tt), float2(12.9897995, 78.2330017))) * 43758.546875) * 0.1 - 0.05;
+                float sx = length(unity_WorldToObject[0].xyz);
+                float2 uv = i.uv;
+                uv.x += jitter / max(sx, 0.000001);
+                fixed4 c = tex2D(_MainTex, uv);
+                if (_HasGraphTex > 0.5) c = tex2D(_GraphTex, uv);
+                float tf = _Time.y;
+                float flick = frac(sin(dot(float2(tf, tf), float2(12.9897995, 78.2330017))) * 43758.546875) * 0.4 + 0.6;
+                c.a *= flick;
+                c *= i.color;
+                if (c.a == 0.0) discard;
+                return max(c, 0.0);
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}
+'''
+
 # 渐进破坏：靠 _Progress 把「完好 → 裂纹 → 破损」三张贴图叠出来。
 # 反导出后这一层整个丢了，方块/荆棘背被打时没有任何外观变化，
 # 只有血条到 0.5 才炸一次 —— 就是玩家说的"受击反馈没有"。
@@ -2412,12 +2497,16 @@ SH_RAD = r'''Shader "%(NAME)s"
 
 def pick_template(name):
     n = name.lower()
+    # 观察者那只是 SpriteRenderer 画的实体（不是全屏 pass），必须走自己的模板：
+    # 材质里没有绑定贴图，靠 [PerRendererData] _MainTex 由 SpriteRenderer 逐帧喂进来。
+    # 早先把它当"无贴图全屏"归到 blank → 蜗牛追杀挑战里那只眼睛整只不显示。
+    if "observershader" in n:
+        return "observer", SH_OBSERVER
     # 先判"完全无贴图又要铺满屏"的那批：它们的材质里一张图都没有，
     # 走任何采样模板都只会得到纯白，把整屏刷成一层淡色。
-    # 名字按实机对应：雾/雪/辐射背景/屏幕扭曲/洞口遮罩/观察者/悬停滤镜，
+    # 名字按实机对应：雾/雪/辐射背景/屏幕扭曲/洞口遮罩/悬停滤镜，
     # 以及全部全屏后处理。
-    for kw in ("snowfall", "screenspacedistortion",
-               "observershader", "hovershader"):
+    for kw in ("snowfall", "screenspacedistortion", "hovershader"):
         if kw in n:
             return "blank", SH_BLANK
     # 洞壁上的"洞"：原版是屏幕空间渐变+噪声+雨，完全不采光图，必须单独一套。
