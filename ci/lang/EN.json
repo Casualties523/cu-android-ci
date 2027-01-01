@@ -1739,6 +1739,8 @@
         "gamesetscreenshakedsc": "How much to shake the screen after hard falls, explosions, etc.",
         "gamesetcensorpain": "Censor pain",
         "gamesetcensorpaindsc": "Disables pain whines and tones down certain textlines.\nNOTE: This isn't recommended unless you really need it to keep playing",
+        "gamesetnopainred": "Disable pain red overlay",
+        "gamesetnopainreddsc": "Turns off the red vignette drawn over the screen when in pain.\nVisual only: pain value, heartbeat and whines stay the same. Off by default",
         "gamesetcensormood": "Censor mood",
         "gamesetcensormooddsc": "Tones down low-mood events and certain textlines.\nNOTE: This isn't recommended unless you really need it to keep playing",
         "gamesetalwaysexpand": "Always expand item descriptions",
