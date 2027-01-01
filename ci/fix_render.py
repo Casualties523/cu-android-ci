@@ -848,6 +848,7 @@ SH_SCREEN = r'''Shader "%(NAME)s"
             float _OverheatAmount, _BadFocusAmount, _InsanityFX, _BrightMult;
             float _LowOxyAmt, _Dirtyness, _SaturationMult, _Brightness;
             float _PosterizeSteps, _NightVisAmount;
+            float _CuOrthoSize;
             float4 _PlayerPos;
 
             v2f vert (uint vid : SV_VertexID)
@@ -925,8 +926,18 @@ SH_SCREEN = r'''Shader "%(NAME)s"
                 float pain = saturate(_Pain);
                 if (pain > 0.001)
                 {
-                    float nz = tex2D(_SampleTexture2D_f02d86d5227d471aa3b32755fd86122e_Texture_1_Texture2D, uv * 2.0).r - 0.5;
-                    float2 puv = (uv - 0.5) * 2.0 * float2(9.0, 5.0) * (0.01 + pain * 0.008) + 0.5 + nz * 0.025;
+                    // 原版这一段是「世界锚定」的：puv = (像素的世界坐标 - 玩家坐标) * (0.01 + pain*0.008) + 0.5。
+                    // 相机是正交，所以每像素的世界偏移 = (uv-0.5)*2*(ortho*aspect, ortho)，
+                    // 再加上「相机 - 玩家」的差；这样视野缩放改了 ortho 也不会错位。
+                    // 老版本这里写死成 (9,5)*(0.01+pain*0.008)，采样窗只覆盖制图中央的一小块，永远是黑的 → 疼起来一点红都没有。
+                    float asp = max(_ScreenParams.x, 1.0) / max(_ScreenParams.y, 1.0);
+                    float ortho = (_CuOrthoSize > 0.001) ? _CuOrthoSize : 22.5;   // 22.5 是原版 PlayerCamera 的值，兜底用
+                    float2 pp = _PlayerPos.xy;
+                    if (dot(pp, pp) < 1e-4) pp = _WorldSpaceCameraPos.xy;
+                    float2 viewWorld = (uv - 0.5) * 2.0 * float2(ortho * asp, ortho);
+                    float2 worldOff = (float2(_WorldSpaceCameraPos.xy) - pp) + viewWorld;
+                    float nz = tex2D(_SampleTexture2D_f02d86d5227d471aa3b32755fd86122e_Texture_1_Texture2D, uv).r - 0.5;
+                    float2 puv = worldOff * (0.01 + pain * 0.008) + 0.5 + nz * 0.025;
                     float art   = tex2D(_SampleTexture2D_7c233926384f459ea956215906aed791_Texture_1_Texture2D, puv).r;
                     float grain = tex2D(_SampleTexture2D_fc488d78c9744ac29c325d344d9e3721_Texture_1_Texture2D, uv).r;
                     float m = grain * pain * pain + art;
@@ -1198,6 +1209,7 @@ SH_ABER = r'''Shader "%(NAME)s"
     Properties
     {
         _MainTex ("Texture", 2D) = "white" {}
+        _SampleTexture2D_c1edee9629f647b689c61d0d9fbc9b3c_Texture_1_Texture2D ("Distort Noise", 2D) = "gray" {}
         _Intensity ("Intensity", Float) = 0
         _Distort ("Distort", Float) = 0
         _FlipScreen ("Flip", Float) = 0
@@ -1221,6 +1233,7 @@ SH_ABER = r'''Shader "%(NAME)s"
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
 
             sampler2D _MainTex;
+            sampler2D _SampleTexture2D_c1edee9629f647b689c61d0d9fbc9b3c_Texture_1_Texture2D;
             float _Intensity, _Distort, _FlipScreen, _EnableExternalAlpha;
 
             v2f vert (appdata v)
@@ -1233,18 +1246,34 @@ SH_ABER = r'''Shader "%(NAME)s"
 
             fixed4 frag (v2f i) : SV_Target
             {
-                float2 uv = i.uv;
-                if (_FlipScreen > 0.5) uv = float2(1.0 - uv.x, uv.y);
+                // 逐句还原 1.0.2 安卓包 Shader Graphs/AberrationShader：
+                //   n        = 噪声图.r
+                //   off      = (uv*2-1) * n * _Distort      // 径向缩放，越靠边越被拉，痛起来整屏"呼吸/发飘"
+                //   u0       = uv + off
+                //   蓝       = u0 + ( +0.075*c.x, -0.075*c.y )  c = (uv*2-1)*n*_Intensity
+                //   红       = u0 + ( 0,        +0.1*c.y )
+                //   绿       = u0 + ( -0.075*c.x, -0.075*c.y )
+                // 以前这里是自己编的"三项色散、k=|I|*0.02+|D|*0.06"，方向和量级都不对，疼起来只是轻微偏色。
+                float3 n3 = tex2D(_SampleTexture2D_c1edee9629f647b689c61d0d9fbc9b3c_Texture_1_Texture2D, i.uv).xxx;
+                float nz = n3.x;
+                if (abs(_Intensity) < 0.0005 && abs(_Distort) < 0.0005) return tex2D(_MainTex, i.uv);
 
-                // 三项都归零时严格直通，避免平时画面被染
-                float k = saturate(abs(_Intensity) * 0.02 + abs(_Distort) * 0.06);
-                if (k < 0.0005) return tex2D(_MainTex, uv);
+                float2 cc = i.uv * 2.0 - 1.0;
+                float2 u0 = i.uv + cc * (nz * _Distort);
+                float2 cI = cc * (nz * _Intensity);
 
-                float2 d = uv - 0.5;
+                float2 uvB = u0 + float2( cI.x * 0.075, -cI.y * 0.075);
+                float2 uvR = u0 + float2( 0.0,           cI.y * 0.1);
+                float2 uvG = u0 + float2(-cI.x * 0.075, -cI.y * 0.075);
+
+                // 左右翻转照原版放在采样这一层：uv' = uv*(1-2f) + f
+                float2 flipMul  = float2(1.0 - 2.0 * _FlipScreen, 1.0);
+                float2 flipAdd  = float2(_FlipScreen, 0.0);
+
                 fixed4 c;
-                c.r = tex2D(_MainTex, uv + d * k).r;
-                c.g = tex2D(_MainTex, uv).g;
-                c.b = tex2D(_MainTex, uv - d * k).b;
+                c.r = tex2D(_MainTex, uvR * flipMul + flipAdd).r;
+                c.g = tex2D(_MainTex, uvG * flipMul + flipAdd).g;
+                c.b = tex2D(_MainTex, uvB * flipMul + flipAdd).b;
                 c.a = 1.0;
                 return c;
             }

@@ -95,6 +95,11 @@ public class CuScreenPass : ScriptableRendererFeature
             // 材质里算模糊半径/像素偏移都要知道分辨率
             cmd.SetGlobalVector("_CuScreenSize", new Vector4(desc.width, desc.height,
                 1f / Mathf.Max(1, desc.width), 1f / Mathf.Max(1, desc.height)));
+            // 疼痛红晕是按世界单位钉在玩家身上的贴图，像素->世界要相机正交尺寸；
+            // 视野缩放（设置里的 orthographicSize）会改它，所以每帧刷全局。
+            Camera srcCam = data.cameraData.camera;
+            cmd.SetGlobalFloat("_CuOrthoSize", (srcCam != null && srcCam.orthographic)
+                ? srcCam.orthographicSize : 22.5f);
 
             cmd.Blit(source, TempId, material, passIndex);   // source 绑到材质 _MainTex
             cmd.Blit(TempId, source);                        // 结果写回相机色
