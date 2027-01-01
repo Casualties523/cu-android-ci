@@ -2343,6 +2343,7 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
         _Bloodloss ("Bloodloss", Float) = 0
         _DirectionMult ("Direction Mult", Float) = 1
         _Pos ("Pos", Vector) = (0,0,0,0)
+        _CuEyeCare ("Eye Care", Float) = 0
     }
     SubShader
     {
@@ -2365,6 +2366,7 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
             float _RadAmount;
             float _EyeDamage, _BrainDamage, _Bloodloss, _DirectionMult;
             float4 _Pos;
+            float _CuEyeCare;
 
             struct appdata_t { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -2428,7 +2430,18 @@ SH_DAMAGE = r'''Shader "%(NAME)s"
                     float2 t2 = uv * 0.5 - _Time.y * float2(0.0, 0.007);
                     float nz = (tex2D(_BrainTex, t1).x + tex2D(_BrainTex, t2).x) * 0.5 - 0.025;
                     nz = nz * brain * 3.0 + 1.0;
-                    c = c * nz + 0.2176376;
+                    if (_CuEyeCare > 0.5)
+                    {
+                        // 护眼模式：同一个滚动噪声，本来这一步是把画面「乘亮」（nz 最高到 ~3.9，
+                        // 就是脑伤那道白闪），这里镜像成「乘暗」：亮多少就暗多少，
+                        // nz 顶到 2 以上是纯黑；脑子恢复时 brain→0、nz→1，dark→1，画面自己慢慢清晰。
+                        float dark = saturate(2.0 - nz);
+                        c = c * dark;
+                    }
+                    else
+                    {
+                        c = c * nz + 0.2176376;
+                    }
                 }
 
                 // --- 眼伤遮罩（原版是"横向半屏明暗分界"，不是圆形视野收缩）---

@@ -1739,6 +1739,8 @@
         "gamesetscreenshakedsc": "How much to shake the screen after hard falls, explosions, etc.",
         "gamesetcensorpain": "Censor pain",
         "gamesetcensorpaindsc": "Disables pain whines and tones down certain textlines.\nNOTE: This isn't recommended unless you really need it to keep playing",
+        "gameseteyecare": "Eye-care mode",
+        "gameseteyecaredsc": "Replaces the bright flash from brain damage with a black one that clears as the brain recovers.\nThe cargo-pickup flash on floor 9 becomes a black fade too.\nVisual only: chromatic aberration, distortion, vignettes, eye mask and the pain overlay are untouched. Off by default",
         "gamesetnopainred": "Disable pain red overlay",
         "gamesetnopainreddsc": "Turns off the red vignette drawn over the screen when in pain.\nVisual only: pain value, heartbeat and whines stay the same. Off by default",
         "gamesetcensormood": "Censor mood",
