@@ -40,6 +40,7 @@ MARK_SET = 'name = "eyecare"'
 MARK_FLASHBRAIN = "CuEyeCare.On ? Color.black : new Color(UnityEngine.Random.Range(0.5f"
 MARK_BLIND = "cuFlash"
 MARK_FLASHBRIEF = "CuEyeCare.On ? 5f"
+MARK_EYEDUR = "CuEyeCare.On ? 0.2f"
 
 SET_OLD = "\t\t// CiFix: 关闭疼痛大片红（默认关 = 红晕照常显示）"
 SET_NEW = (
@@ -118,9 +119,38 @@ FBRIEF_COLOR_NEW = (
 FBRIEF_HOLD_OLD = "\t\tyield return new WaitForSecondsRealtime(UnityEngine.Random.Range(0.2f, 0.5f));"
 FBRIEF_HOLD_NEW = (
     "\t\t// CiFix 护眼模式：黑屏硬顶固定 5 秒（原来的 Random(0.2,0.5) 太短，构不成“看清再回来”），\n"
-    "\t\t// 淡出仍走下面的 0.25/s，原版关闭时这个三元表达式取右边，一行不改。\n"
+    "\t\t// 淡出仍走下面的三元表达式，原版关闭时取右边，一行不改。\n"
     "\t\tyield return new WaitForSecondsRealtime(CuEyeCare.On ? 5f : "
     "UnityEngine.Random.Range(0.2f, 0.5f));"
+)
+
+# ---- 时长统一（r176）：护眼黑幕 = 硬顶 5 秒 + 淡 5 秒（合计约 10 秒）----
+# 幻视（FlashBrain）、水晶爆闪（FlashBrief）、第 9 层拿货（CommenceBlinding）
+# 三处都按同一个节奏走；关闭护眼时三元表达式全部取原版值。
+FB_HOLD_OLD = "\t\tyield return new WaitForSecondsRealtime(UnityEngine.Random.Range(0.75f, 2.5f));"
+FB_HOLD_NEW = (
+    "\t\t// CiFix 护眼模式：黑幕硬顶固定 5 秒（原版是 Random(0.75,2.5)）。\n"
+    "\t\tyield return new WaitForSecondsRealtime(CuEyeCare.On ? 5f : "
+    "UnityEngine.Random.Range(0.75f, 2.5f));"
+)
+
+FB_FADE_OLD = ("\t\t\tbrainFlash.color = new Color(clr.r, clr.g, clr.b, "
+               "brainFlash.color.a - Time.deltaTime * 0.14f);")
+FB_FADE_NEW = ("\t\t\t// CiFix 护眼模式：淡出从 0.14/s 放慢到 0.2/s 走满 5 秒（5 秒黑 + 5 秒淡 = 约 10 秒）。\n"
+               "\t\t\tbrainFlash.color = new Color(clr.r, clr.g, clr.b, "
+               "brainFlash.color.a - Time.deltaTime * (CuEyeCare.On ? 0.2f : 0.14f));")
+
+FBRIEF_FADE_OLD = ("\t\t\tbrainFlash.color = new Color(clr.r, clr.g, clr.b, "
+                   "brainFlash.color.a - Time.deltaTime * 0.25f);")
+FBRIEF_FADE_NEW = ("\t\t\t// CiFix 护眼模式：淡出按 0.2/s 走满 5 秒（5 秒黑 + 5 秒淡 = 约 10 秒）。\n"
+                   "\t\t\tbrainFlash.color = new Color(clr.r, clr.g, clr.b, "
+                   "brainFlash.color.a - Time.deltaTime * (CuEyeCare.On ? 0.2f : 0.25f));")
+
+# CommenceBlinding 的硬顶 1.5 秒；淡出本来就是 timer*0.2 走 5 秒，不用改
+BLIND_HOLD_OLD = "\t\tyield return new WaitForSecondsRealtime(1.5f);"
+BLIND_HOLD_NEW = (
+    "\t\t// CiFix 护眼模式：硬顶从 1.5 秒拉到 5 秒（下面的 timer*0.2 本来就是 5 秒淡完）。\n"
+    "\t\tyield return new WaitForSecondsRealtime(CuEyeCare.On ? 5f : 1.5f);"
 )
 
 
@@ -193,6 +223,21 @@ def patch_camera(sc_dir):
             src = src.replace(old, new, 1)
         changed = True
         print("[fix_eyecare] FlashBrief patched (3 crystals: healing/metamorphic/teleport)")
+
+    # 4) 时长统一：护眼黑幕 = 硬顶 5 秒 + 淡 5 秒（合计约 10 秒）
+    if MARK_EYEDUR in src:
+        print("[fix_eyecare] durations already patched")
+    else:
+        for old, new, tag in ((FB_HOLD_OLD, FB_HOLD_NEW, "brain-hold"),
+                              (FB_FADE_OLD, FB_FADE_NEW, "brain-fade"),
+                              (FBRIEF_FADE_OLD, FBRIEF_FADE_NEW, "brief-fade"),
+                              (BLIND_HOLD_OLD, BLIND_HOLD_NEW, "blind-hold")):
+            if src.count(old) != 1:
+                print("[fix_eyecare] %s anchor count=%d (want 1)" % (tag, src.count(old)))
+                return 1
+            src = src.replace(old, new, 1)
+        changed = True
+        print("[fix_eyecare] durations patched (hold 5s + fade 5s = ~10s)")
 
     if changed:
         write(p, src)
