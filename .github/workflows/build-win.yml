@@ -375,6 +375,7 @@ jobs:
           Copy-Item ci\CuRowClip.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRowClip.cs -Force
           Copy-Item ci\CuPainRed.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuPainRed.cs -Force
           Copy-Item ci\CuEyeCare.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuEyeCare.cs -Force
+          Copy-Item ci\CuRecoil.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuRecoil.cs -Force
           Copy-Item ci\CuScreenPass.cs ExportedProject\Assets\Scripts\Assembly-CSharp\CuScreenPass.cs -Force
           Copy-Item ci\CuScreenPass.cs.meta ExportedProject\Assets\Scripts\Assembly-CSharp\CuScreenPass.cs.meta -Force
           # IL2CPP 兜底：我们这几个类只靠 RuntimeInitializeOnLoadMethod / 反射入口活着，
@@ -395,6 +396,7 @@ jobs:
             '    <type fullname="CiDiag" preserve="all" />',
             '    <type fullname="CiDig" preserve="all" />',
             '    <type fullname="CuScreenPass" preserve="all" />',
+            '    <type fullname="CuRecoil" preserve="all" />',
             '    <type fullname="CuTouch" preserve="all" />',
             '    <type fullname="CuKeys" preserve="all" />',
             '    <type fullname="CuMouse" preserve="all" />',
@@ -417,8 +419,10 @@ jobs:
           python ci\fix_settings_entry.py ExportedProject
           python ci\fix_settings_painred.py ExportedProject
           python ci\fix_settings_eyecare.py ExportedProject
+          python ci\fix_settings_recoil.py ExportedProject
           "eyecare=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Settings.cs -Pattern 'eyecare' -List | Measure-Object).Count) eyecare_cam=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\PlayerCamera.cs -Pattern 'CuEyeCare' -List | Measure-Object).Count)"
           "nopainred=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Settings.cs -Pattern 'nopainred' -List | Measure-Object).Count) pain_gate=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\PlayerCamera.cs -Pattern 'CuPainRed.Off' -List | Measure-Object).Count)"
+          "recoilcomp=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Settings.cs -Pattern 'recoilcomp' -List | Measure-Object).Count) recoil_gun=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\GunScript.cs -Pattern 'CuRecoil.Compensate' -List | Measure-Object).Count) recoil_body=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Body.cs -Pattern 'CuRecoil.Compensate' -List | Measure-Object).Count)"
           Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\Body.cs -Pattern 'CollisionDetectionMode2D.Discrete' | Measure-Object | ForEach-Object { Write-Host "discrete_hits=$($_.Count)" }
           "cu_keys=$((Select-String -Path ExportedProject\Assets\Scripts\Assembly-CSharp\*.cs -Pattern 'CuKeys.GetKey' -List | Measure-Object).Count)"
 
