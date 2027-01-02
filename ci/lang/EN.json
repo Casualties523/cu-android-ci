@@ -1739,7 +1739,7 @@
         "gamesetscreenshakedsc": "How much to shake the screen after hard falls, explosions, etc.",
         "gamesetcensorpain": "Censor pain",
         "gamesetcensorpaindsc": "Disables pain whines and tones down certain textlines.\nNOTE: This isn't recommended unless you really need it to keep playing",
-        "gameseteyecare": "Eye-care mode",
+        "gameseteyecare": "Photosensitive epilepsy (PSE) protection",
         "gameseteyecaredsc": "Replaces the hallucination flash from brain damage (a tinted screenshot of the frame) with a black screen that slowly fades back to normal.\nThe cargo-pickup flash on floor 9 and the healing / metamorphic / teleport crystal flashes become black too.\nHeld for 5 s, then faded back over 5 s (about 10 s total).\nVisual only: chromatic aberration, distortion, vignettes, eye mask and the pain overlay are untouched. Off by default",
         "gamesetrecoilcomp": "Recoil compensation",
         "gamesetrecoilcompdsc": "Cancels the horizontal part of the backward kick from mining, swinging and shooting (the vertical part is left alone).\nCosts stamina: with little stamina left only part is compensated, so it never becomes free recoil.\nOff by default",
