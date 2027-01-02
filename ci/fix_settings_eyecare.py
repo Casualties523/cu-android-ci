@@ -23,8 +23,12 @@ r173 我把它挂在 DamageScreen 的脑伤乘亮上（`c * nz`），那是**持
 2. PlayerCamera.FlashBrain —— 染色在护眼模式下取纯黑。
 3. PlayerCamera.CommenceBlinding —— 第 9 层拿货那张全屏图同样白改黑，时序照旧；
    淡完在护眼模式下把图关掉（不留 alpha=0 的全屏 Image 长期吃 raycast）。
+4. PlayerCamera.FlashBrief（r175 新增）—— 治疗/蜕变/传送三种水晶碰一下的那记
+   近白爆闪，护眼模式下也染纯黑，并把硬顶从 Random(0.2,0.5) 秒改成固定 5 秒
+   （“5 秒后慢慢淡化，然后从清晰”），淡出速率沿用 0.25/s。其余 14 种水晶只发
+   本地光/伤害，不经过这里，一个都不动。
 
-色差、扭曲、暗角、眼伤遮罩、疼痛红晕、DamageScreen 的脑伤噪声，一个都不碰。
+色差、扭曲、暗角、眼伤遮罩、疼痛红晕、DamageScreen 的脑伤噪声、水晶本体发光，一个都不碰。
 """
 import sys
 from pathlib import Path
@@ -35,6 +39,7 @@ if hasattr(sys.stdout, "reconfigure"):
 MARK_SET = 'name = "eyecare"'
 MARK_FLASHBRAIN = "CuEyeCare.On ? Color.black : new Color(UnityEngine.Random.Range(0.5f"
 MARK_BLIND = "cuFlash"
+MARK_FLASHBRIEF = "CuEyeCare.On ? 5f"
 
 SET_OLD = "\t\t// CiFix: 关闭疼痛大片红（默认关 = 红晕照常显示）"
 SET_NEW = (
@@ -94,6 +99,30 @@ TAIL_NEW = (
     "\t\t}\n"
 )
 
+# ---- FlashBrief：三种水晶（治疗 / 蜕变 / 传送）碰一下那记近白爆闪 ----
+# 原版：近白随机色 + 硬顶 Random(0.2,0.5) 秒 + alpha 0.25/s 淡出。
+# 护眼模式：染纯黑，并且**硬顶固定 5 秒**（用户口径“就 5 秒吧，5 秒后慢慢淡化，
+# 然后从清晰”），淡出速率沿用原版 0.25/s，不额外加快。
+FBRIEF_COLOR_OLD = (
+    "\t\tColor clr = new Color(UnityEngine.Random.Range(0.9f, 1f), "
+    "UnityEngine.Random.Range(0.9f, 1f), UnityEngine.Random.Range(0.9f, 1f));"
+)
+FBRIEF_COLOR_NEW = (
+    "\t\t// CiFix 护眼模式：CrystalHealing / CrystalMetamorphic / CrystalTeleport 碰一下的那记爆闪，\n"
+    "\t\t// 打开后同样染成纯黑（这三个是全局仅有的 FlashBrief 调用点）。\n"
+    "\t\tColor clr = CuEyeCare.On ? Color.black : "
+    "new Color(UnityEngine.Random.Range(0.9f, 1f), UnityEngine.Random.Range(0.9f, 1f), "
+    "UnityEngine.Random.Range(0.9f, 1f));"
+)
+
+FBRIEF_HOLD_OLD = "\t\tyield return new WaitForSecondsRealtime(UnityEngine.Random.Range(0.2f, 0.5f));"
+FBRIEF_HOLD_NEW = (
+    "\t\t// CiFix 护眼模式：黑屏硬顶固定 5 秒（原来的 Random(0.2,0.5) 太短，构不成“看清再回来”），\n"
+    "\t\t// 淡出仍走下面的 0.25/s，原版关闭时这个三元表达式取右边，一行不改。\n"
+    "\t\tyield return new WaitForSecondsRealtime(CuEyeCare.On ? 5f : "
+    "UnityEngine.Random.Range(0.2f, 0.5f));"
+)
+
 
 def read(p):
     return p.read_text(encoding="utf-8", errors="surrogateescape")
@@ -151,6 +180,19 @@ def patch_camera(sc_dir):
         src = src.replace(TAIL_OLD, TAIL_NEW, 1)
         changed = True
         print("[fix_eyecare] CommenceBlinding patched")
+
+    # 3) 三种水晶（治疗/蜕变/传送）碰一下那记爆闪：染色换黑 + 硬顶 5 秒
+    if MARK_FLASHBRIEF in src:
+        print("[fix_eyecare] FlashBrief already patched")
+    else:
+        for old, new, tag in ((FBRIEF_COLOR_OLD, FBRIEF_COLOR_NEW, "brief-color"),
+                              (FBRIEF_HOLD_OLD, FBRIEF_HOLD_NEW, "brief-hold")):
+            if src.count(old) != 1:
+                print("[fix_eyecare] %s anchor count=%d (want 1)" % (tag, src.count(old)))
+                return 1
+            src = src.replace(old, new, 1)
+        changed = True
+        print("[fix_eyecare] FlashBrief patched (3 crystals: healing/metamorphic/teleport)")
 
     if changed:
         write(p, src)
